@@ -28,3 +28,21 @@ replay_pid*
 /SecureVault-Cliente/dist/
 /SecureVault-Servidor/build/
 /SecureVault-Servidor/dist/
+
+# NetBeans build y dist
+/SecureVault-Servidor/build/
+/SecureVault-Servidor/dist/
+/SecureVault-Cliente/build/
+/SecureVault-Cliente/dist/
+
+# Overrides locales de configuracion
+/SecureVault-Cliente/cliente.properties
+/SecureVault-Servidor/servidor.properties
+/SecureVault-Servidor/proxy.properties
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Librerias necesarias del proyecto
+!libs/*.jar
