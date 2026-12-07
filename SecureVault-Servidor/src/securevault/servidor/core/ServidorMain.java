@@ -1,13 +1,460 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package securevault.servidor.core;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.PrintWriter;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import securevault.servidor.dao.BitacoraDAO;
+import securevault.servidor.dao.OrdenDAO;
+import securevault.servidor.dao.UsuarioDAO;
+import securevault.servidor.dominio.ListaDocumentos;
+import securevault.servidor.dominio.MontoPositivo;
+import securevault.servidor.dominio.TextoSeguro;
+import securevault.servidor.modelo.DocumentoDTO;
+import securevault.servidor.modelo.OrdenDTO;
+import securevault.servidor.modelo.PaqueteProxy;
+import securevault.servidor.modelo.PeticionCliente;
+import securevault.servidor.modelo.RegistroBitacoraDTO;
+import securevault.servidor.modelo.RespuestaServidor;
+import securevault.servidor.modelo.SobreHibrido;
+import securevault.servidor.seguridad.CifradoHibridoUtil;
+import securevault.servidor.seguridad.EmailService;
+import securevault.servidor.seguridad.FirmaDigitalUtil;
+import securevault.servidor.seguridad.GestorMFA;
+import securevault.servidor.seguridad.GestorTokens;
+import securevault.servidor.seguridad.HashPassword;
+import securevault.servidor.seguridad.ReadOnceUtil;
+import securevault.servidor.seguridad.Validador;
+
 /**
- *
- * @author totea
+ * Servidor Central (SecureVault-Core).
+ * Verifica autenticación M2M del Proxy (PSK/HMAC), descifra sobres híbridos,
+ * valida JWT, primitivas de dominio, firmas digitales RSA y registra bitácora encadenada.
  */
 public class ServidorMain {
-    
+
+    private static final Gson GSON = new Gson();
+
+    private final ConfigServidor config;
+    private final ConexionBD conexionBD;
+    private final GestorTokens gestorTokens;
+    private final GestorMFA gestorMFA = new GestorMFA();
+    private final EmailService emailService;
+    private final UsuarioDAO usuarioDAO = new UsuarioDAO();
+    private final OrdenDAO ordenDAO = new OrdenDAO();
+    private final BitacoraDAO bitacoraDAO = new BitacoraDAO();
+    private final PrivateKey llavePrivadaServidor;
+
+    public ServidorMain() throws Exception {
+        this.config = new ConfigServidor();
+        this.conexionBD = new ConexionBD();
+        this.gestorTokens = new GestorTokens(config.getJwtSecret(), config.getJwtExpiracionMinutos());
+        this.emailService = new EmailService(config);
+        this.llavePrivadaServidor = config.getLlavePrivadaServidor();
+    }
+
+    public static void main(String[] args) {
+        try {
+            new ServidorMain().iniciar();
+        } catch (Exception e) {
+            System.err.println("[SERVIDOR] Error fatal al iniciar: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    public void iniciar() throws Exception {
+        int puerto = config.getPuerto();
+        ExecutorService pool = Executors.newFixedThreadPool(16);
+        System.out.println("[SERVIDOR] SecureVault-Core escuchando en puerto " + puerto);
+        try (ServerSocket serverSocket = new ServerSocket(puerto)) {
+            while (true) {
+                Socket socket = serverSocket.accept();
+                pool.submit(() -> atenderConexion(socket));
+            }
+        }
+    }
+
+    private void atenderConexion(Socket socket) {
+        try (Socket s = socket;
+             BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+             PrintWriter out = new PrintWriter(s.getOutputStream(), true)) {
+
+            String linea = in.readLine();
+            if (linea == null || linea.trim().isEmpty()) {
+                return;
+            }
+
+            PaqueteProxy paquete = GSON.fromJson(linea, PaqueteProxy.class);
+            if (paquete == null || paquete.accessKeyId == null || paquete.sobreJson == null || paquete.hmac == null) {
+                out.println(GSON.toJson(new RespuestaServidor(false, 400, "Paquete M2M malformado", null)));
+                return;
+            }
+
+            if (!config.getProxyAccessKeyId().equals(paquete.accessKeyId)
+                    || !FirmaDigitalUtil.verificarHmacHex(paquete.sobreJson, config.getProxyPsk(), paquete.hmac)) {
+                System.out.println("[SERVIDOR] ALERTA: Conexión rechazada por HMAC M2M inválido desde " + s.getInetAddress());
+                out.println(GSON.toJson(new RespuestaServidor(false, 403, "Autenticación M2M del Proxy inválida", null)));
+                return;
+            }
+
+            SobreHibrido sobre = GSON.fromJson(paquete.sobreJson, SobreHibrido.class);
+            String peticionJson = CifradoHibridoUtil.descifrarHibrido(
+                    sobre.llaveAesCifrada, sobre.iv, sobre.datosCifrados, llavePrivadaServidor);
+            PeticionCliente peticion = GSON.fromJson(peticionJson, PeticionCliente.class);
+
+            RespuestaServidor respuesta = procesarPeticion(peticion);
+            String respJson = GSON.toJson(respuesta);
+
+            if (peticion.claveRespuestaAes != null && !peticion.claveRespuestaAes.isEmpty()) {
+                SobreHibrido sobreResp = cifrarRespuestaAes(respJson, peticion.claveRespuestaAes);
+                out.println(GSON.toJson(sobreResp));
+            } else {
+                out.println(respJson);
+            }
+        } catch (Exception e) {
+            System.err.println("[SERVIDOR] Error procesando petición: " + e.getMessage());
+        }
+    }
+
+    private SobreHibrido cifrarRespuestaAes(String jsonPlano, String aesB64) throws Exception {
+        byte[] aesBytes = Base64.getDecoder().decode(aesB64);
+        byte[] iv = new byte[16];
+        new SecureRandom().nextBytes(iv);
+        try {
+            Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesBytes, "AES"), new IvParameterSpec(iv));
+            byte[] cifrado = cipher.doFinal(jsonPlano.getBytes(StandardCharsets.UTF_8));
+            return new SobreHibrido(null, Base64.getEncoder().encodeToString(iv), Base64.getEncoder().encodeToString(cifrado));
+        } finally {
+            ReadOnceUtil.limpiar(aesBytes);
+            ReadOnceUtil.limpiar(iv);
+        }
+    }
+
+    private RespuestaServidor procesarPeticion(PeticionCliente peticion) {
+        if (peticion == null || peticion.accion == null) {
+            return new RespuestaServidor(false, 400, "Acción no especificada", null);
+        }
+        try (Connection conn = conexionBD.obtenerConexion()) {
+            switch (peticion.accion) {
+                case "LOGIN":
+                    return manejarLogin(conn, peticion.payloadJson);
+                case "VERIFICAR_MFA":
+                    return manejarVerificarMfa(conn, peticion.payloadJson);
+                case "LOGOUT":
+                    return manejarLogout(conn, peticion.token);
+                case "CREAR_ORDEN":
+                    return manejarCrearOrden(conn, peticion.token, peticion.payloadJson);
+                case "LISTAR_ORDENES":
+                    return manejarListarOrdenes(conn, peticion.token);
+                case "OBTENER_DOCUMENTOS":
+                    return manejarObtenerDocumentos(conn, peticion.token, peticion.payloadJson);
+                case "SOLICITAR_MFA_AUTORIZACION":
+                    return manejarSolicitarMfaAutorizacion(conn, peticion.token);
+                case "RESOLVER_ORDEN":
+                    return manejarResolverOrden(conn, peticion.token, peticion.payloadJson);
+                case "AUDITAR_BITACORA":
+                    return manejarAuditarBitacora(conn, peticion.token);
+                default:
+                    return new RespuestaServidor(false, 400, "Acción desconocida: " + peticion.accion, null);
+            }
+        } catch (IllegalArgumentException e) {
+            return new RespuestaServidor(false, 400, e.getMessage(), null);
+        } catch (Exception e) {
+            System.err.println("[SERVIDOR] Error en acción " + peticion.accion + ": " + e.getMessage());
+            return new RespuestaServidor(false, 500, "Error interno: " + e.getMessage(), null);
+        }
+    }
+
+    private RespuestaServidor manejarLogin(Connection conn, String payloadJson) throws Exception {
+        JsonObject req = JsonParser.parseString(payloadJson).getAsJsonObject();
+        String usuario = Validador.validarUsuario(req.get("usuario").getAsString());
+        char[] passwordChars = req.get("password").getAsString().toCharArray();
+        try {
+            Validador.validarPassword(passwordChars);
+            UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorUsuario(conn, usuario);
+            if (u == null || !u.activo) {
+                bitacoraDAO.registrar(conn, null, "LOGIN_FALLIDO", "Intento con usuario inexistente o inactivo: " + usuario);
+                return new RespuestaServidor(false, 401, "Credenciales inválidas", null);
+            }
+            if (u.intentosFallidos >= 5) {
+                bitacoraDAO.registrar(conn, u.idUsuario, "CUENTA_BLOQUEADA", "Cuenta bloqueada por intentos fallidos");
+                return new RespuestaServidor(false, 403, "Cuenta bloqueada por múltiples intentos fallidos", null);
+            }
+            if (!HashPassword.verificar(passwordChars, u.salt, u.hashPassword)) {
+                usuarioDAO.incrementarIntentosFallidos(conn, u.idUsuario);
+                bitacoraDAO.registrar(conn, u.idUsuario, "LOGIN_FALLIDO", "Contraseña incorrecta para " + usuario);
+                return new RespuestaServidor(false, 401, "Credenciales inválidas", null);
+            }
+
+            String codigo = gestorMFA.generarCodigo("login:" + usuario);
+            emailService.enviarCorreoMfaAsync(u.secretoMfa, codigo);
+            bitacoraDAO.registrar(conn, u.idUsuario, "MFA_SOLICITADO", "Código MFA generado para " + usuario);
+            JsonObject resp = new JsonObject();
+            resp.addProperty("mfaRequerido", true);
+            resp.addProperty("mensaje", "Código MFA generado (revise consola del servidor para pruebas en LAN).");
+            return new RespuestaServidor(true, 200, "MFA requerido", resp.toString());
+        } finally {
+            ReadOnceUtil.limpiar(passwordChars);
+        }
+    }
+
+    private RespuestaServidor manejarVerificarMfa(Connection conn, String payloadJson) throws Exception {
+        JsonObject req = JsonParser.parseString(payloadJson).getAsJsonObject();
+        String usuario = Validador.validarUsuario(req.get("usuario").getAsString());
+        String codigo = Validador.validarCodigoMfa(req.get("codigo").getAsString());
+
+        UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorUsuario(conn, usuario);
+        if (u == null || !u.activo) {
+            return new RespuestaServidor(false, 401, "Usuario inválido", null);
+        }
+        if (!gestorMFA.validarCodigo("login:" + usuario, codigo)) {
+            bitacoraDAO.registrar(conn, u.idUsuario, "MFA_FALLIDO", "Código MFA inválido o expirado para " + usuario);
+            return new RespuestaServidor(false, 401, "Código MFA inválido o expirado", null);
+        }
+
+        usuarioDAO.resetearIntentosFallidos(conn, u.idUsuario);
+        String token = gestorTokens.generarToken(u.idUsuario, u.usuario, u.rol);
+        bitacoraDAO.registrar(conn, u.idUsuario, "LOGIN_EXITOSO", "Sesión iniciada con rol " + u.rol);
+
+        JsonObject resp = new JsonObject();
+        resp.addProperty("token", token);
+        resp.addProperty("idUsuario", u.idUsuario);
+        resp.addProperty("usuario", u.usuario);
+        resp.addProperty("rol", u.rol);
+        return new RespuestaServidor(true, 200, "Autenticación completa", resp.toString());
+    }
+
+    private RespuestaServidor manejarLogout(Connection conn, String token) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido", null);
+        }
+        gestorTokens.revocarToken(token, conn);
+        bitacoraDAO.registrar(conn, claims.get("uid").getAsInt(), "LOGOUT", "Token revocado al cerrar sesión");
+        return new RespuestaServidor(true, 200, "Sesión cerrada", null);
+    }
+
+    private RespuestaServidor manejarCrearOrden(Connection conn, String token, String payloadJson) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido o revocado", null);
+        }
+        String rol = claims.get("role").getAsString();
+        if (!"OPERADOR".equals(rol)) {
+            bitacoraDAO.registrar(conn, claims.get("uid").getAsInt(), "ACCESO_DENEGADO", "Rol " + rol + " intentó crear orden");
+            return new RespuestaServidor(false, 403, "Solo un OPERADOR puede registrar órdenes", null);
+        }
+
+        int uid = claims.get("uid").getAsInt();
+        String username = claims.get("sub").getAsString();
+        OrdenDTO ordenReq = GSON.fromJson(payloadJson, OrdenDTO.class);
+        if (ordenReq == null) {
+            return new RespuestaServidor(false, 400, "Datos de orden vacíos", null);
+        }
+
+        MontoPositivo monto = new MontoPositivo(ordenReq.monto);
+        TextoSeguro beneficiario = new TextoSeguro(ordenReq.beneficiario, "Beneficiario", 2, 120);
+        TextoSeguro descripcion = new TextoSeguro(ordenReq.descripcion, "Descripción", 4, 400);
+        ListaDocumentos docs = new ListaDocumentos(ordenReq.documentos);
+
+        // Normalizamos valores validados para verificar exactamente la cadena canónica firmada
+        ordenReq.idSolicitante = uid;
+        ordenReq.monto = monto.getValorFormateado();
+        ordenReq.beneficiario = beneficiario.getValor();
+        ordenReq.descripcion = descripcion.getValor();
+
+        PublicKey pubSolicitante = obtenerLlavePublica(conn, username, uid);
+        if (!FirmaDigitalUtil.verificarRSA(ordenReq.obtenerCadenaFirmaSolicitante(), ordenReq.firmaSolicitante, pubSolicitante)) {
+            bitacoraDAO.registrar(conn, uid, "FIRMA_INVALIDA", "Firma digital del solicitante inválida al crear orden");
+            return new RespuestaServidor(false, 403, "Firma digital del solicitante inválida (No Repudio fallido)", null);
+        }
+
+        conn.setAutoCommit(false);
+        try {
+            int idOrden = ordenDAO.crearOrden(conn, uid, monto, beneficiario, descripcion,
+                    ordenReq.firmaSolicitante, docs, config.getAesReposoKey());
+            bitacoraDAO.registrar(conn, uid, "CREAR_ORDEN",
+                    "Orden #" + idOrden + " creada por $" + monto.getValorFormateado() + " con " + docs.getDocumentos().size() + " documentos");
+            conn.commit();
+
+            JsonObject resp = new JsonObject();
+            resp.addProperty("idOrden", idOrden);
+            return new RespuestaServidor(true, 200, "Orden #" + idOrden + " registrada y firmada correctamente", resp.toString());
+        } catch (Exception ex) {
+            conn.rollback();
+            throw ex;
+        } finally {
+            conn.setAutoCommit(true);
+        }
+    }
+
+    private RespuestaServidor manejarListarOrdenes(Connection conn, String token) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido o revocado", null);
+        }
+        int uid = claims.get("uid").getAsInt();
+        String rol = claims.get("role").getAsString();
+        List<OrdenDTO> ordenes = ordenDAO.listarOrdenes(conn, rol, uid, config.getAesReposoKey());
+        return new RespuestaServidor(true, 200, "Órdenes consultadas", GSON.toJson(ordenes));
+    }
+
+    private RespuestaServidor manejarObtenerDocumentos(Connection conn, String token, String payloadJson) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido o revocado", null);
+        }
+        int uid = claims.get("uid").getAsInt();
+        String rol = claims.get("role").getAsString();
+        int idOrden = JsonParser.parseString(payloadJson).getAsJsonObject().get("idOrden").getAsInt();
+
+        OrdenDTO orden = ordenDAO.obtenerOrdenPorId(conn, idOrden, config.getAesReposoKey());
+        if (orden == null) {
+            return new RespuestaServidor(false, 404, "Orden no encontrada", null);
+        }
+        if ("OPERADOR".equals(rol) && orden.idSolicitante != uid) {
+            return new RespuestaServidor(false, 403, "No tiene permiso para ver documentos de otra orden", null);
+        }
+        if (!"OPERADOR".equals(rol) && !"AUTORIZADOR".equals(rol)) {
+            return new RespuestaServidor(false, 403, "Rol no autorizado para descargar documentos", null);
+        }
+
+        List<DocumentoDTO> docs = ordenDAO.obtenerDocumentos(conn, idOrden);
+        return new RespuestaServidor(true, 200, "Documentos obtenidos", GSON.toJson(docs));
+    }
+
+    private RespuestaServidor manejarSolicitarMfaAutorizacion(Connection conn, String token) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido", null);
+        }
+        if (!"AUTORIZADOR".equals(claims.get("role").getAsString())) {
+            return new RespuestaServidor(false, 403, "Solo el AUTORIZADOR puede solicitar MFA de aprobación", null);
+        }
+        int uid = claims.get("uid").getAsInt();
+        String username = claims.get("sub").getAsString();
+        String codigo = gestorMFA.generarCodigo("auth:" + username);
+        UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorId(conn, uid);
+        if (u != null) {
+            emailService.enviarCorreoMfaAsync(u.secretoMfa, codigo);
+        }
+        bitacoraDAO.registrar(conn, uid, "MFA_AUTORIZACION", "MFA de aprobación generado para " + username);
+        return new RespuestaServidor(true, 200, "Código MFA de autorización generado (ver consola del servidor)", null);
+    }
+
+    private RespuestaServidor manejarResolverOrden(Connection conn, String token, String payloadJson) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido o revocado", null);
+        }
+        String rol = claims.get("role").getAsString();
+        if (!"AUTORIZADOR".equals(rol)) {
+            bitacoraDAO.registrar(conn, claims.get("uid").getAsInt(), "ACCESO_DENEGADO", "Rol " + rol + " intentó resolver orden");
+            return new RespuestaServidor(false, 403, "Solo un AUTORIZADOR puede aprobar o rechazar órdenes", null);
+        }
+
+        int uid = claims.get("uid").getAsInt();
+        String username = claims.get("sub").getAsString();
+        JsonObject req = JsonParser.parseString(payloadJson).getAsJsonObject();
+        int idOrden = req.get("idOrden").getAsInt();
+        String decision = req.get("decision").getAsString().trim().toUpperCase();
+        String firmaAutorizador = req.get("firmaAutorizador").getAsString();
+        String codigoMfa = req.has("codigoMfa") && !req.get("codigoMfa").isJsonNull() ? req.get("codigoMfa").getAsString() : "";
+
+        if (!"APROBADA".equals(decision) && !"RECHAZADA".equals(decision)) {
+            return new RespuestaServidor(false, 400, "Decisión inválida", null);
+        }
+
+        OrdenDTO orden = ordenDAO.obtenerOrdenPorId(conn, idOrden, config.getAesReposoKey());
+        if (orden == null) {
+            return new RespuestaServidor(false, 404, "Orden no encontrada", null);
+        }
+        if (orden.idSolicitante == uid) {
+            bitacoraDAO.registrar(conn, uid, "SEGREGACION_VIOLADA", "Intento de auto-aprobación en orden #" + idOrden);
+            return new RespuestaServidor(false, 403, "Prohibido aprobar o rechazar sus propias solicitudes", null);
+        }
+        if (!"PENDIENTE".equals(orden.estado)) {
+            return new RespuestaServidor(false, 409, "La orden ya fue resuelta anteriormente", null);
+        }
+
+        if ("APROBADA".equals(decision)) {
+            codigoMfa = Validador.validarCodigoMfa(codigoMfa);
+            if (!gestorMFA.validarCodigo("auth:" + username, codigoMfa)) {
+                bitacoraDAO.registrar(conn, uid, "MFA_AUTORIZACION_FALLIDO", "MFA inválido al aprobar orden #" + idOrden);
+                return new RespuestaServidor(false, 401, "Código MFA inválido o expirado", null);
+            }
+            // Regla clave: al intentar aprobar se verifica integridad y autenticidad de la firma del solicitante
+            PublicKey pubSolicitante = obtenerLlavePublica(conn, orden.nombreSolicitante, orden.idSolicitante);
+            if (!FirmaDigitalUtil.verificarRSA(orden.obtenerCadenaFirmaSolicitante(), orden.firmaSolicitante, pubSolicitante)) {
+                bitacoraDAO.registrar(conn, uid, "FIRMA_SOLICITANTE_ALTERADA",
+                        "Integridad/autenticidad fallida en firma del solicitante para orden #" + idOrden);
+                return new RespuestaServidor(false, 403,
+                        "ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados.", null);
+            }
+        }
+
+        PublicKey pubAutorizador = obtenerLlavePublica(conn, username, uid);
+        if (!FirmaDigitalUtil.verificarRSA(orden.obtenerCadenaFirmaAutorizador(decision), firmaAutorizador, pubAutorizador)) {
+            bitacoraDAO.registrar(conn, uid, "FIRMA_AUTORIZADOR_INVALIDA", "Firma del autorizador inválida en orden #" + idOrden);
+            return new RespuestaServidor(false, 403, "Firma digital del autorizador inválida", null);
+        }
+
+        conn.setAutoCommit(false);
+        try {
+            ordenDAO.resolverOrden(conn, idOrden, uid, decision, firmaAutorizador);
+            bitacoraDAO.registrar(conn, uid, "ORDEN_" + decision, "Orden #" + idOrden + " marcada como " + decision);
+            conn.commit();
+            return new RespuestaServidor(true, 200, "Orden #" + idOrden + " " + decision + " con firma digital", null);
+        } catch (Exception ex) {
+            conn.rollback();
+            throw ex;
+        } finally {
+            conn.setAutoCommit(true);
+        }
+    }
+
+    private RespuestaServidor manejarAuditarBitacora(Connection conn, String token) throws Exception {
+        JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
+        if (claims == null) {
+            return new RespuestaServidor(false, 401, "Token inválido o revocado", null);
+        }
+        String rol = claims.get("role").getAsString();
+        if (!"AUDITOR".equals(rol)) {
+            bitacoraDAO.registrar(conn, claims.get("uid").getAsInt(), "ACCESO_DENEGADO", "Rol " + rol + " intentó auditar bitácora");
+            return new RespuestaServidor(false, 403, "Solo un AUDITOR puede consultar la bitácora", null);
+        }
+        List<RegistroBitacoraDTO> registros = bitacoraDAO.listarTodos(conn);
+        bitacoraDAO.registrar(conn, claims.get("uid").getAsInt(), "CONSULTA_BITACORA",
+                "Auditor consultó " + registros.size() + " registros de bitácora");
+        return new RespuestaServidor(true, 200, "Bitácora obtenida", GSON.toJson(registros));
+    }
+
+    private PublicKey obtenerLlavePublica(Connection conn, String username, int idUsuario) throws Exception {
+        PublicKey desdeProps = config.getLlavePublicaUsuario(username);
+        if (desdeProps != null) {
+            return desdeProps;
+        }
+        UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorId(conn, idUsuario);
+        if (u == null) {
+            throw new IllegalStateException("Usuario no encontrado para llave pública");
+        }
+        return CifradoHibridoUtil.cargarLlavePublica(u.llavePublica);
+    }
 }
