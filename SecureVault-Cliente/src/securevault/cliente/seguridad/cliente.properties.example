@@ -1,0 +1,10 @@
+# Plantilla de configuracion del Cliente JavaFX (copiar como cliente.properties)
+# Para pruebas en 2 maquinas, cambiar proxy.host a la IP de la maquina servidor
+proxy.host=127.0.0.1
+proxy.puerto=5005
+servidor.rsa.publica=<LLAVE_PUBLICA_SERVIDOR_BASE64>
+
+# En cada maquina cliente solo se conserva la llave privada del usuario correspondiente
+usuario.operador1.rsa.privada=<LLAVE_PRIVADA_USUARIO_BASE64>
+usuario.autorizador1.rsa.privada=<LLAVE_PRIVADA_USUARIO_BASE64>
+usuario.auditor1.rsa.privada=<LLAVE_PRIVADA_USUARIO_BASE64>

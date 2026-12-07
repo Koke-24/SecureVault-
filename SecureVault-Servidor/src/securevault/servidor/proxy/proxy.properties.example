@@ -1,9 +1,9 @@
-# Configuracion del Proxy / Firewall de Aplicacion (SecureVault-Proxy)
+# Plantilla de configuracion del Proxy / Firewall (copiar como proxy.properties)
 proxy.puerto=5005
 servidor.host=127.0.0.1
 servidor.puerto=5006
 proxy.accessKeyId=PROXY-SV-01
 # Se prioriza la variable de entorno SECUREVAULT_PROXY_PSK si esta definida
-proxy.psk=SV_PSK_M2M_2026_EQUIPO4
+proxy.psk=<PSK_COMPARTIDA_CON_SERVIDOR>
 proxy.rateLimitPorSegundo=20
 proxy.maxBufferBytes=10485760

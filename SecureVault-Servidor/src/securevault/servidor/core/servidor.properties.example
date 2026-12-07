@@ -1,0 +1,28 @@
+# Plantilla de configuracion del Servidor Central (copiar como servidor.properties)
+db.url=jdbc:mysql://localhost:3306/securevault?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+db.usuario=sv_app
+db.clave=<CLAVE_USUARIO_BD>
+
+servidor.puerto=5006
+proxy.accessKeyId=PROXY-SV-01
+proxy.psk=<PSK_COMPARTIDA_CON_PROXY>
+
+jwt.secret=<SECRETO_HMAC_JWT>
+jwt.expiracionMinutos=30
+
+aes.reposo.key=<CLAVE_AES_256_BASE64>
+
+servidor.rsa.publica=<LLAVE_PUBLICA_SERVIDOR_BASE64>
+servidor.rsa.privada=<LLAVE_PRIVADA_SERVIDOR_BASE64>
+
+# Llaves publicas de usuarios registradas en el servidor
+usuario.operador1.rsa.publica=<LLAVE_PUBLICA_OPERADOR1_BASE64>
+usuario.autorizador1.rsa.publica=<LLAVE_PUBLICA_AUTORIZADOR1_BASE64>
+usuario.auditor1.rsa.publica=<LLAVE_PUBLICA_AUDITOR1_BASE64>
+
+# Configuracion SMTP para MFA por correo (prioriza variables de entorno SECUREVAULT_SMTP_*)
+smtp.habilitado=false
+smtp.host=smtp.gmail.com
+smtp.puerto=587
+smtp.remitente=
+smtp.clave=

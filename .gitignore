@@ -35,10 +35,10 @@ replay_pid*
 /SecureVault-Cliente/build/
 /SecureVault-Cliente/dist/
 
-# Overrides locales de configuracion
-/SecureVault-Cliente/cliente.properties
-/SecureVault-Servidor/servidor.properties
-/SecureVault-Servidor/proxy.properties
+# Archivos de configuracion con llaves y credenciales locales (usar *.properties.example)
+servidor.properties
+proxy.properties
+cliente.properties
 
 # Sistema operativo
 .DS_Store
