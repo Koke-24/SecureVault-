@@ -25,8 +25,18 @@ public class ConexionBD {
 
     public ConexionBD() throws IOException {
         Properties props = new Properties();
-        try (FileInputStream in = new FileInputStream(ARCHIVO_CONFIG)) {
-            props.load(in);
+        java.io.File externo = new java.io.File(ARCHIVO_CONFIG);
+        if (externo.exists()) {
+            try (FileInputStream in = new FileInputStream(externo)) {
+                props.load(in);
+            }
+        } else {
+            try (java.io.InputStream in = ConexionBD.class.getResourceAsStream(ARCHIVO_CONFIG)) {
+                if (in == null) {
+                    throw new IOException("No se encontró " + ARCHIVO_CONFIG);
+                }
+                props.load(in);
+            }
         }
         this.url = props.getProperty("db.url");
         this.usuario = props.getProperty("db.usuario");
