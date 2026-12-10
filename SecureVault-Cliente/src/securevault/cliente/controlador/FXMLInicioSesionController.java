@@ -21,6 +21,7 @@ import securevault.cliente.modelo.SesionActual;
 import securevault.cliente.red.ConexionProxy;
 import securevault.cliente.seguridad.GestorLlaves;
 import securevault.cliente.seguridad.Validador;
+import securevault.cliente.vista.TecladoVirtual;
 
 public class FXMLInicioSesionController implements Initializable {
 
@@ -28,7 +29,7 @@ public class FXMLInicioSesionController implements Initializable {
     @FXML private VBox vbCodigo;
     @FXML private TextField tfUsuario;
     @FXML private PasswordField pfPassword;
-    @FXML private TextField tfCodigo;
+    @FXML private VBox contenedorTeclado;
     @FXML private Button btnIngresar;
     @FXML private Button btnVerificarMfa;
     @FXML private Label lbMfaInfo;
@@ -38,10 +39,13 @@ public class FXMLInicioSesionController implements Initializable {
     private ConexionProxy conexionProxy;
     private SesionActual sesion;
     private String usuarioPendiente;
+    private TecladoVirtual teclado;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         try {
+            teclado = new TecladoVirtual();
+            contenedorTeclado.getChildren().add(teclado);
             this.gestorLlaves = new GestorLlaves();
             this.conexionProxy = new ConexionProxy(gestorLlaves);
             this.sesion = new SesionActual();
@@ -69,7 +73,7 @@ public class FXMLInicioSesionController implements Initializable {
                 this.usuarioPendiente = usuario;
                 lbMfaInfo.setText("Código MFA generado en el servidor para " + usuario + ":");
                 mostrarVistaCredenciales(false);
-                tfCodigo.requestFocus();
+                teclado.limpiar();
             }
         } catch (IllegalArgumentException ex) {
             lbEstado.setText(ex.getMessage());
@@ -80,14 +84,17 @@ public class FXMLInicioSesionController implements Initializable {
         }
     }
 
-    @FXML
+   @FXML
     private void handleBtnVerificarMfa(ActionEvent event) {
+        char[] codigoChars = teclado.obtenerCodigo();
         try {
-            String codigo = Validador.validarCodigoMfa(tfCodigo.getText());
-
+            if (codigoChars == null) {
+                lbEstado.setText("El código MFA debe tener exactamente 6 dígitos.");
+                return;
+            }
             JsonObject payload = new JsonObject();
             payload.addProperty("usuario", usuarioPendiente);
-            payload.addProperty("codigo", codigo);
+            payload.addProperty("codigo", new String(codigoChars));
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("VERIFICAR_MFA", null, payload.toString());
             if (!resp.exito) {
@@ -102,10 +109,11 @@ public class FXMLInicioSesionController implements Initializable {
             sesion.rol = data.get("rol").getAsString();
 
             abrirPanelPorRol();
-        } catch (IllegalArgumentException ex) {
-            lbEstado.setText(ex.getMessage());
         } catch (Exception ex) {
             lbEstado.setText("Error verificando MFA: " + ex.getMessage());
+        } finally {
+            GestorLlaves.limpiar(codigoChars);
+            teclado.limpiar();
         }
     }
 
