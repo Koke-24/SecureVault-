@@ -66,7 +66,7 @@ public class EmailService {
             mensaje.setSubject("Código de verificación MFA - SecureVault");
             mensaje.setContent(generarPlantillaHtml(codigoMfa), "text/html; charset=utf-8");
             Transport.send(mensaje);
-            System.out.println("[MFA-EMAIL] Correo MFA enviado exitosamente a: " + destinatario);
+            System.out.println("[MFA-EMAIL] Correo MFA enviado exitosamente.");
         } catch (javax.mail.MessagingException | java.io.UnsupportedEncodingException ex) {
             System.err.println("[MFA-EMAIL] Error al enviar correo MFA: " + ex.getMessage());
         }
