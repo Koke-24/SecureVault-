@@ -1,6 +1,7 @@
 package securevault.proxy;
 
 import com.google.gson.Gson;
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -8,10 +9,12 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,13 +26,14 @@ import securevault.proxy.modelo.RespuestaServidor;
 import securevault.proxy.seguridad.HmacUtil;
 
 /**
- * Proxy / Firewall de Aplicación (Reverse Proxy) en proyecto independiente (SecureVault-Consola).
+ * Proxy / Firewall de Aplicación (Reverse Proxy) en proyecto independiente (SecureVault-Proxy).
  * Oculta la IP/puerto del Servidor Central y MySQL, aplica Rate Limiting y tamaño máximo de trama,
  * y autentica cada mensaje reenviado mediante Access Key ID + HmacSHA256 (PSK desde variable de entorno).
  */
 public class ProxyMain {
 
     private static final String ARCHIVO_CONFIG = "proxy.properties";
+    private static final int TIMEOUT_SOCKET_MS = 10000;
     private static final Gson GSON = new Gson();
 
     private final int puertoProxy;
@@ -49,17 +53,17 @@ public class ProxyMain {
 
     public ProxyMain() throws IOException {
         Properties props = new Properties();
-        File externo = new File(ARCHIVO_CONFIG);
-        if (externo.exists()) {
-            try (FileInputStream in = new FileInputStream(externo)) {
-                props.load(in);
+        File archivoExterno = new File(ARCHIVO_CONFIG);
+        if (archivoExterno.exists()) {
+            try (FileInputStream entrada = new FileInputStream(archivoExterno)) {
+                props.load(entrada);
             }
         } else {
-            try (InputStream in = ProxyMain.class.getResourceAsStream(ARCHIVO_CONFIG)) {
-                if (in == null) {
+            try (InputStream recurso = ProxyMain.class.getResourceAsStream(ARCHIVO_CONFIG)) {
+                if (recurso == null) {
                     throw new IOException("No se encontró " + ARCHIVO_CONFIG);
                 }
-                props.load(in);
+                props.load(recurso);
             }
         }
         this.puertoProxy = Integer.parseInt(props.getProperty("proxy.puerto", "5005").trim());
@@ -79,9 +83,9 @@ public class ProxyMain {
     public static void main(String[] args) {
         try {
             new ProxyMain().iniciar();
-        } catch (Exception e) {
-            System.err.println("[PROXY] Error fatal al iniciar: " + e.getMessage());
-            e.printStackTrace();
+        } catch (Exception ex) {
+            System.err.println("[PROXY] Error fatal al iniciar: " + ex.getMessage());
+            ex.printStackTrace();
         }
     }
 
@@ -96,80 +100,123 @@ public class ProxyMain {
 
         try (ServerSocket serverSocket = new ServerSocket(puertoProxy)) {
             while (true) {
-                Socket cliente = serverSocket.accept();
-                pool.submit(() -> manejarCliente(cliente));
+                Socket socketCliente = serverSocket.accept();
+                pool.submit(() -> manejarCliente(socketCliente));
             }
         }
     }
 
-    private void manejarCliente(Socket cliente) {
-        String ip = cliente.getInetAddress().getHostAddress();
-        try (Socket s = cliente;
-             PrintWriter out = new PrintWriter(s.getOutputStream(), true)) {
+    private void manejarCliente(Socket socketCliente) {
+        String ipCliente = socketCliente.getInetAddress().getHostAddress();
+        try (Socket cliente = configurarTimeout(socketCliente);
+             PrintWriter escritorCliente = new PrintWriter(
+                     new OutputStreamWriter(cliente.getOutputStream(), StandardCharsets.UTF_8), true)) {
 
-            if (!permitirPorRateLimit(ip)) {
-                System.out.println("[PROXY] 429 RATE LIMIT excedido para IP: " + ip);
-                out.println(GSON.toJson(new RespuestaServidor(false, 429, "Demasiadas peticiones (Rate Limit)", null)));
+            if (!permitirPorRateLimit(ipCliente)) {
+                System.out.println("[PROXY] 429 RATE LIMIT excedido para IP: " + ipCliente);
+                escritorCliente.println(GSON.toJson(new RespuestaServidor(false, 429, "Demasiadas peticiones (Rate Limit)", null)));
                 return;
             }
 
-            String sobreJson = leerLineaConLimite(s.getInputStream(), maxBufferBytes);
+            String sobreJson = leerSobreCliente(cliente, escritorCliente, ipCliente);
+            if (sobreJson == null) {
+                return;
+            }
+
+            PaqueteProxy paquete = new PaqueteProxy(accessKeyId, sobreJson);
+            paquete.hmac = HmacUtil.generarHmacHex(paquete.obtenerCadenaFirma(), psk);
+
+            String respuesta = reenviarAlServidor(paquete);
+            if (respuesta != null) {
+                escritorCliente.println(respuesta);
+            }
+        } catch (Exception ex) {
+            System.err.println("[PROXY] Error reenviando petición de " + ipCliente + ": " + ex.getMessage());
+        }
+    }
+
+    private String leerSobreCliente(Socket cliente, PrintWriter escritorCliente, String ipCliente) throws IOException {
+        try {
+            String sobreJson = leerLineaConLimite(cliente.getInputStream(), maxBufferBytes);
             if (sobreJson == null || sobreJson.trim().isEmpty()) {
-                out.println(GSON.toJson(new RespuestaServidor(false, 400, "Trama vacía", null)));
-                return;
+                escritorCliente.println(GSON.toJson(new RespuestaServidor(false, 400, "Trama vacía", null)));
+                return null;
             }
-
-            String hmac = HmacUtil.generarHmacHex(sobreJson, psk);
-            PaqueteProxy paquete = new PaqueteProxy(accessKeyId, sobreJson, hmac);
-
-            try (Socket backend = new Socket(servidorHost, servidorPuerto);
-                 PrintWriter outBack = new PrintWriter(backend.getOutputStream(), true);
-                 BufferedReader inBack = new BufferedReader(new InputStreamReader(backend.getInputStream(), StandardCharsets.UTF_8))) {
-
-                outBack.println(GSON.toJson(paquete));
-                String respuesta = inBack.readLine();
-                if (respuesta != null) {
-                    out.println(respuesta);
-                }
-            }
-        } catch (BufferExcedidoException e) {
-            System.out.println("[PROXY] 413 BUFFER EXCEDIDO desde IP: " + ip);
-        } catch (Exception e) {
-            System.err.println("[PROXY] Error reenviando petición de " + ip + ": " + e.getMessage());
+            return sobreJson;
+        } catch (BufferExcedidoException ex) {
+            System.out.println("[PROXY] 413 BUFFER EXCEDIDO desde IP: " + ipCliente);
+            escritorCliente.println(GSON.toJson(new RespuestaServidor(false, 413, "Tamaño máximo de trama excedido", null)));
+            return null;
         }
     }
 
-    private boolean permitirPorRateLimit(String ip) {
+    private String reenviarAlServidor(PaqueteProxy paquete) throws IOException {
+        try (Socket socketBackend = conectarBackend();
+             PrintWriter escritorBackend = new PrintWriter(
+                     new OutputStreamWriter(socketBackend.getOutputStream(), StandardCharsets.UTF_8), true);
+             BufferedReader lectorBackend = new BufferedReader(
+                     new InputStreamReader(socketBackend.getInputStream(), StandardCharsets.UTF_8))) {
+
+            escritorBackend.println(GSON.toJson(paquete));
+            return lectorBackend.readLine();
+        }
+    }
+
+    private Socket configurarTimeout(Socket socket) throws IOException {
+        socket.setSoTimeout(TIMEOUT_SOCKET_MS);
+        return socket;
+    }
+
+    private Socket conectarBackend() throws IOException {
+        Socket socketBackend = new Socket(servidorHost, servidorPuerto);
+        socketBackend.setSoTimeout(TIMEOUT_SOCKET_MS);
+        return socketBackend;
+    }
+
+    private boolean permitirPorRateLimit(String ipCliente) {
         long segundo = System.currentTimeMillis() / 1000L;
-        VentanaTasa v = controlTasas.computeIfAbsent(ip, k -> new VentanaTasa());
-        synchronized (v) {
-            if (v.segundoActual != segundo) {
-                v.segundoActual = segundo;
-                v.contador.set(0);
+        if (controlTasas.size() > 500) {
+            limpiarTasasExpiradas(segundo);
+        }
+        VentanaTasa ventana = controlTasas.computeIfAbsent(ipCliente, clave -> new VentanaTasa());
+        synchronized (ventana) {
+            if (ventana.segundoActual != segundo) {
+                ventana.segundoActual = segundo;
+                ventana.contador.set(0);
             }
-            return v.contador.incrementAndGet() <= rateLimitPorSegundo;
+            return ventana.contador.incrementAndGet() <= rateLimitPorSegundo;
         }
     }
 
-    private String leerLineaConLimite(InputStream is, int maxBytes) throws IOException, BufferExcedidoException {
-        byte[] buf = new byte[Math.min(maxBytes, 8192)];
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        int total = 0;
-        int b;
-        while ((b = is.read()) != -1) {
-            if (b == '\n') {
+    private void limpiarTasasExpiradas(long segundoActual) {
+        Iterator<Map.Entry<String, VentanaTasa>> iterador = controlTasas.entrySet().iterator();
+        while (iterador.hasNext()) {
+            VentanaTasa ventana = iterador.next().getValue();
+            if (segundoActual - ventana.segundoActual > 5) {
+                iterador.remove();
+            }
+        }
+    }
+
+    private String leerLineaConLimite(InputStream flujoEntrada, int maxBytes) throws IOException, BufferExcedidoException {
+        BufferedInputStream entradaBuffer = new BufferedInputStream(flujoEntrada, 8192);
+        ByteArrayOutputStream bufferSalida = new ByteArrayOutputStream();
+        int totalBytes = 0;
+        int byteLeido;
+        while ((byteLeido = entradaBuffer.read()) != -1) {
+            if (byteLeido == '\n') {
                 break;
             }
-            if (b == '\r') {
+            if (byteLeido == '\r') {
                 continue;
             }
-            total++;
-            if (total > maxBytes) {
+            totalBytes++;
+            if (totalBytes > maxBytes) {
                 throw new BufferExcedidoException();
             }
-            baos.write(b);
+            bufferSalida.write(byteLeido);
         }
-        return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+        return new String(bufferSalida.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private static final class BufferExcedidoException extends Exception {

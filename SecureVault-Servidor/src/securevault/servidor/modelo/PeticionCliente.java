@@ -5,6 +5,8 @@ public class PeticionCliente {
     public String token;
     public String payloadJson;
     public String claveRespuestaAes;
+    public long timestamp;
+    public String nonce;
 
     public PeticionCliente() {}
 

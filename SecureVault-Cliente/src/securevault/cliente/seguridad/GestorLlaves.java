@@ -3,6 +3,7 @@ package securevault.cliente.seguridad;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
@@ -54,7 +55,7 @@ public class GestorLlaves {
         return Integer.parseInt(props.getProperty("proxy.puerto", "5005").trim());
     }
 
-    public PublicKey getLlavePublicaServidor() throws Exception {
+    public PublicKey getLlavePublicaServidor() throws GeneralSecurityException {
         byte[] bytes = Base64.getDecoder().decode(props.getProperty("servidor.rsa.publica").trim());
         try {
             return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(bytes));
@@ -63,7 +64,7 @@ public class GestorLlaves {
         }
     }
 
-    public String firmarConLlaveUsuario(String usuario, String datos) throws Exception {
+    public String firmarConLlaveUsuario(String usuario, String datos) throws GeneralSecurityException {
         String propKey = "usuario." + usuario + ".rsa.privada";
         String b64 = props.getProperty(propKey);
         if (b64 == null || b64.trim().isEmpty()) {
@@ -81,14 +82,14 @@ public class GestorLlaves {
         }
     }
 
-    public byte[] generarClaveAesEfimera() throws Exception {
+    public byte[] generarClaveAesEfimera() throws GeneralSecurityException {
         KeyGenerator kg = KeyGenerator.getInstance("AES");
         kg.init(256);
         SecretKey key = kg.generateKey();
         return key.getEncoded();
     }
 
-    public SobreHibrido cifrarHibridoParaServidor(String textoPlano) throws Exception {
+    public SobreHibrido cifrarHibridoParaServidor(String textoPlano) throws GeneralSecurityException {
         PublicKey pubServidor = getLlavePublicaServidor();
         byte[] aesBytes = generarClaveAesEfimera();
         byte[] iv = new byte[16];
@@ -114,7 +115,7 @@ public class GestorLlaves {
         }
     }
 
-    public String descifrarRespuestaAes(SobreHibrido sobre, byte[] aesBytes) throws Exception {
+    public String descifrarRespuestaAes(SobreHibrido sobre, byte[] aesBytes) throws GeneralSecurityException {
         byte[] iv = Base64.getDecoder().decode(sobre.iv);
         byte[] datos = Base64.getDecoder().decode(sobre.datosCifrados);
         try {
@@ -126,7 +127,7 @@ public class GestorLlaves {
         }
     }
 
-    public static String sha256Hex(String datos) throws Exception {
+    public static String sha256Hex(String datos) throws GeneralSecurityException {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] hash = md.digest(datos.getBytes(StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder(hash.length * 2);

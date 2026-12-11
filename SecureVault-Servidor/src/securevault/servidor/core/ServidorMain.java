@@ -3,8 +3,12 @@ package securevault.servidor.core;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import com.google.gson.JsonSyntaxException;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -34,6 +38,7 @@ import securevault.servidor.modelo.PeticionCliente;
 import securevault.servidor.modelo.RegistroBitacoraDTO;
 import securevault.servidor.modelo.RespuestaServidor;
 import securevault.servidor.modelo.SobreHibrido;
+import securevault.servidor.seguridad.AntiReplayCache;
 import securevault.servidor.seguridad.CifradoHibridoUtil;
 import securevault.servidor.seguridad.EmailService;
 import securevault.servidor.seguridad.FirmaDigitalUtil;
@@ -50,12 +55,16 @@ import securevault.servidor.seguridad.Validador;
  */
 public class ServidorMain {
 
+    private static final int TIMEOUT_SOCKET_MS = 10000;
+    private static final int MAX_TRAMA_BYTES = 12 * 1024 * 1024;
+    private static final long VENTANA_ANTI_REPLAY_MS = 60_000L;
     private static final Gson GSON = new Gson();
 
     private final ConfigServidor config;
     private final ConexionBD conexionBD;
     private final GestorTokens gestorTokens;
     private final GestorMFA gestorMFA = new GestorMFA();
+    private final AntiReplayCache antiReplayCache = new AntiReplayCache(VENTANA_ANTI_REPLAY_MS);
     private final EmailService emailService;
     private final UsuarioDAO usuarioDAO = new UsuarioDAO();
     private final OrdenDAO ordenDAO = new OrdenDAO();
@@ -93,46 +102,135 @@ public class ServidorMain {
         }
     }
 
-    private void atenderConexion(Socket socket) {
-        try (Socket s = socket;
-             BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-             PrintWriter out = new PrintWriter(s.getOutputStream(), true)) {
+    private void atenderConexion(Socket socketCliente) {
+        try (Socket socket = configurarTimeout(socketCliente);
+             PrintWriter escritor = new PrintWriter(
+                     new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true)) {
 
-            String linea = in.readLine();
+            String linea = leerLineaConLimiteSeguro(socket, escritor);
             if (linea == null || linea.trim().isEmpty()) {
                 return;
             }
 
-            PaqueteProxy paquete = GSON.fromJson(linea, PaqueteProxy.class);
-            if (paquete == null || paquete.accessKeyId == null || paquete.sobreJson == null || paquete.hmac == null) {
-                out.println(GSON.toJson(new RespuestaServidor(false, 400, "Paquete M2M malformado", null)));
+            PaqueteProxy paquete = parsearYValidarPaqueteProxy(linea, socket, escritor);
+            if (paquete == null) {
                 return;
             }
 
-            if (!config.getProxyAccessKeyId().equals(paquete.accessKeyId)
-                    || !FirmaDigitalUtil.verificarHmacHex(paquete.sobreJson, config.getProxyPsk(), paquete.hmac)) {
-                System.out.println("[SERVIDOR] ALERTA: Conexión rechazada por HMAC M2M inválido desde " + s.getInetAddress());
-                out.println(GSON.toJson(new RespuestaServidor(false, 403, "Autenticación M2M del Proxy inválida", null)));
+            PeticionCliente peticion = descifrarPeticion(paquete, escritor);
+            if (peticion == null) {
                 return;
             }
 
+            RespuestaServidor respuesta = evaluarYProcesar(peticion);
+            enviarRespuesta(respuesta, peticion.claveRespuestaAes, escritor);
+        } catch (Exception ex) {
+            System.err.println("[SERVIDOR] Error procesando conexión: " + ex.getMessage());
+        }
+    }
+
+    private Socket configurarTimeout(Socket socket) throws IOException {
+        socket.setSoTimeout(TIMEOUT_SOCKET_MS);
+        return socket;
+    }
+
+    private String leerLineaConLimiteSeguro(Socket socket, PrintWriter escritor) throws IOException {
+        try {
+            return leerLineaConLimite(socket.getInputStream(), MAX_TRAMA_BYTES);
+        } catch (IllegalStateException ex) {
+            escritor.println(GSON.toJson(new RespuestaServidor(false, 413, "Tamaño máximo de trama excedido", null)));
+            return null;
+        }
+    }
+
+    private PaqueteProxy parsearYValidarPaqueteProxy(String linea, Socket socket, PrintWriter escritor) throws Exception {
+        PaqueteProxy paquete;
+        try {
+            paquete = GSON.fromJson(linea, PaqueteProxy.class);
+        } catch (JsonSyntaxException ex) {
+            escritor.println(GSON.toJson(new RespuestaServidor(false, 400, "Paquete M2M malformado", null)));
+            return null;
+        }
+
+        if (paquete == null || paquete.accessKeyId == null || paquete.sobreJson == null
+                || paquete.hmac == null || paquete.nonce == null) {
+            escritor.println(GSON.toJson(new RespuestaServidor(false, 400, "Paquete M2M malformado", null)));
+            return null;
+        }
+
+        if (!config.getProxyAccessKeyId().equals(paquete.accessKeyId)
+                || !FirmaDigitalUtil.verificarHmacHex(paquete.obtenerCadenaFirma(), config.getProxyPsk(), paquete.hmac)) {
+            System.out.println("[SERVIDOR] ALERTA: Conexión rechazada por HMAC M2M inválido desde " + socket.getInetAddress());
+            escritor.println(GSON.toJson(new RespuestaServidor(false, 403, "Autenticación M2M del Proxy inválida", null)));
+            return null;
+        }
+
+        if (!antiReplayCache.validarYRegistrar(paquete.timestamp, "m2m:" + paquete.nonce)) {
+            System.out.println("[SERVIDOR] ALERTA: Paquete M2M expirado o repetido (Replay) desde " + socket.getInetAddress());
+            escritor.println(GSON.toJson(new RespuestaServidor(false, 403, "Paquete M2M expirado o repetido", null)));
+            return null;
+        }
+        return paquete;
+    }
+
+    private PeticionCliente descifrarPeticion(PaqueteProxy paquete, PrintWriter escritor) {
+        try {
             SobreHibrido sobre = GSON.fromJson(paquete.sobreJson, SobreHibrido.class);
+            if (sobre == null || sobre.llaveAesCifrada == null || sobre.iv == null || sobre.datosCifrados == null) {
+                escritor.println(GSON.toJson(new RespuestaServidor(false, 400, "Sobre híbrido inválido", null)));
+                return null;
+            }
             String peticionJson = CifradoHibridoUtil.descifrarHibrido(
                     sobre.llaveAesCifrada, sobre.iv, sobre.datosCifrados, llavePrivadaServidor);
             PeticionCliente peticion = GSON.fromJson(peticionJson, PeticionCliente.class);
-
-            RespuestaServidor respuesta = procesarPeticion(peticion);
-            String respJson = GSON.toJson(respuesta);
-
-            if (peticion.claveRespuestaAes != null && !peticion.claveRespuestaAes.isEmpty()) {
-                SobreHibrido sobreResp = cifrarRespuestaAes(respJson, peticion.claveRespuestaAes);
-                out.println(GSON.toJson(sobreResp));
-            } else {
-                out.println(respJson);
+            if (peticion == null) {
+                escritor.println(GSON.toJson(new RespuestaServidor(false, 400, "Petición vacía", null)));
+                return null;
             }
-        } catch (Exception e) {
-            System.err.println("[SERVIDOR] Error procesando petición: " + e.getMessage());
+            return peticion;
+        } catch (Exception ex) {
+            escritor.println(GSON.toJson(new RespuestaServidor(false, 400, "No se pudo descifrar o interpretar la petición", null)));
+            return null;
         }
+    }
+
+    private RespuestaServidor evaluarYProcesar(PeticionCliente peticion) {
+        if (!antiReplayCache.validarYRegistrar(peticion.timestamp, "cli:" + peticion.nonce)) {
+            System.out.println("[SERVIDOR] ALERTA: Petición de cliente expirada o repetida (Anti-Replay).");
+            return new RespuestaServidor(false, 403, "Petición expirada o repetida (Anti-Replay)", null);
+        }
+        return procesarPeticion(peticion);
+    }
+
+    private void enviarRespuesta(RespuestaServidor respuesta, String claveRespuestaAes, PrintWriter escritor) throws Exception {
+        String respuestaJson = GSON.toJson(respuesta);
+        if (claveRespuestaAes != null && !claveRespuestaAes.isEmpty()) {
+            SobreHibrido sobreRespuesta = cifrarRespuestaAes(respuestaJson, claveRespuestaAes);
+            escritor.println(GSON.toJson(sobreRespuesta));
+        } else {
+            escritor.println(respuestaJson);
+        }
+    }
+
+    private String leerLineaConLimite(InputStream flujoEntrada, int maxBytes) throws IOException {
+        BufferedInputStream entradaBuffer = new BufferedInputStream(flujoEntrada, 8192);
+        ByteArrayOutputStream bufferSalida = new ByteArrayOutputStream();
+        int totalBytes = 0;
+        int byteLeido;
+        while ((byteLeido = entradaBuffer.read()) != -1) {
+            if (byteLeido == '\n') {
+                break;
+            }
+            if (byteLeido == '\r') {
+                continue;
+            }
+            totalBytes++;
+            if (totalBytes > maxBytes) {
+                throw new IllegalStateException("Trama excede el tamaño máximo permitido");
+            }
+            bufferSalida.write(byteLeido);
+        }
+        return new String(bufferSalida.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private SobreHibrido cifrarRespuestaAes(String jsonPlano, String aesB64) throws Exception {

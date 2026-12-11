@@ -1,10 +1,14 @@
 package securevault.cliente.modelo;
 
+import java.util.UUID;
+
 public class PeticionCliente {
     public String accion;
     public String token;
     public String payloadJson;
     public String claveRespuestaAes;
+    public long timestamp;
+    public String nonce;
 
     public PeticionCliente() {}
 
@@ -12,5 +16,7 @@ public class PeticionCliente {
         this.accion = accion;
         this.token = token;
         this.payloadJson = payloadJson;
+        this.timestamp = System.currentTimeMillis();
+        this.nonce = UUID.randomUUID().toString();
     }
 }

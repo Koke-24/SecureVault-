@@ -1,11 +1,15 @@
 package securevault.cliente.red;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonSyntaxException;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Base64;
 import securevault.cliente.modelo.PeticionCliente;
 import securevault.cliente.modelo.RespuestaServidor;
@@ -17,6 +21,7 @@ import securevault.cliente.seguridad.GestorLlaves;
  */
 public class ConexionProxy {
 
+    private static final int TIMEOUT_SOCKET_MS = 10000;
     private static final Gson GSON = new Gson();
     private final GestorLlaves gestorLlaves;
 
@@ -24,39 +29,67 @@ public class ConexionProxy {
         this.gestorLlaves = gestorLlaves;
     }
 
-    public RespuestaServidor enviarPeticion(String accion, String token, String payloadJson) throws Exception {
-        byte[] claveRespAes = gestorLlaves.generarClaveAesEfimera();
+    public RespuestaServidor enviarPeticion(String accion, String token, String payloadJson)
+            throws IOException, GeneralSecurityException {
+        byte[] claveRespuestaAes = gestorLlaves.generarClaveAesEfimera();
         try {
             PeticionCliente peticion = new PeticionCliente(accion, token, payloadJson);
-            peticion.claveRespuestaAes = Base64.getEncoder().encodeToString(claveRespAes);
-
+            peticion.claveRespuestaAes = Base64.getEncoder().encodeToString(claveRespuestaAes);
             SobreHibrido sobreEnvio = gestorLlaves.cifrarHibridoParaServidor(GSON.toJson(peticion));
 
-            try (Socket socket = new Socket(gestorLlaves.getProxyHost(), gestorLlaves.getProxyPuerto());
-                 PrintWriter out = new PrintWriter(socket.getOutputStream(), true);
-                 BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
-
-                out.println(GSON.toJson(sobreEnvio));
-                String linea = in.readLine();
-                if (linea == null || linea.trim().isEmpty()) {
-                    RespuestaServidor err = new RespuestaServidor();
-                    err.exito = false;
-                    err.codigo = 502;
-                    err.mensaje = "Sin respuesta del Proxy/Servidor.";
-                    return err;
-                }
-
-                // Si el Proxy rechazó antes de llegar al Servidor (ej. 429 Rate Limit), devuelve RespuestaServidor directa
-                if (linea.contains("\"exito\":")) {
-                    return GSON.fromJson(linea, RespuestaServidor.class);
-                }
-
-                SobreHibrido sobreResp = GSON.fromJson(linea, SobreHibrido.class);
-                String respJson = gestorLlaves.descifrarRespuestaAes(sobreResp, claveRespAes);
-                return GSON.fromJson(respJson, RespuestaServidor.class);
+            String lineaRespuesta = intercambiarConProxy(GSON.toJson(sobreEnvio));
+            if (lineaRespuesta == null || lineaRespuesta.trim().isEmpty()) {
+                return crearError(502, "Sin respuesta del Proxy/Servidor.");
             }
+            return interpretarRespuesta(lineaRespuesta, claveRespuestaAes);
         } finally {
-            GestorLlaves.limpiar(claveRespAes);
+            GestorLlaves.limpiar(claveRespuestaAes);
         }
+    }
+
+    private String intercambiarConProxy(String sobreJson) throws IOException {
+        try (Socket socketProxy = conectarProxy();
+             PrintWriter escritor = new PrintWriter(
+                     new OutputStreamWriter(socketProxy.getOutputStream(), StandardCharsets.UTF_8), true);
+             BufferedReader lector = new BufferedReader(
+                     new InputStreamReader(socketProxy.getInputStream(), StandardCharsets.UTF_8))) {
+
+            escritor.println(sobreJson);
+            return lector.readLine();
+        }
+    }
+
+    private Socket conectarProxy() throws IOException {
+        Socket socketProxy = new Socket(gestorLlaves.getProxyHost(), gestorLlaves.getProxyPuerto());
+        socketProxy.setSoTimeout(TIMEOUT_SOCKET_MS);
+        return socketProxy;
+    }
+
+    private RespuestaServidor interpretarRespuesta(String lineaRespuesta, byte[] claveRespuestaAes)
+            throws GeneralSecurityException {
+        try {
+            SobreHibrido sobreRespuesta = GSON.fromJson(lineaRespuesta, SobreHibrido.class);
+            if (sobreRespuesta != null && sobreRespuesta.iv != null && sobreRespuesta.datosCifrados != null) {
+                String respuestaJson = gestorLlaves.descifrarRespuestaAes(sobreRespuesta, claveRespuestaAes);
+                RespuestaServidor respuesta = GSON.fromJson(respuestaJson, RespuestaServidor.class);
+                return respuesta != null ? respuesta : crearError(502, "Respuesta descifrada inválida.");
+            }
+
+            RespuestaServidor errorPrevio = GSON.fromJson(lineaRespuesta, RespuestaServidor.class);
+            if (errorPrevio != null && !errorPrevio.exito && errorPrevio.payloadJson == null) {
+                return errorPrevio;
+            }
+            return crearError(502, "Respuesta rechazada: canal sin cifrado válido.");
+        } catch (JsonSyntaxException ex) {
+            return crearError(502, "Respuesta del servidor con formato JSON inválido.");
+        }
+    }
+
+    private RespuestaServidor crearError(int codigo, String mensaje) {
+        RespuestaServidor respuestaError = new RespuestaServidor();
+        respuestaError.exito = false;
+        respuestaError.codigo = codigo;
+        respuestaError.mensaje = mensaje;
+        return respuestaError;
     }
 }
