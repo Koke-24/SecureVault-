@@ -16,6 +16,7 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import securevault.cliente.modelo.RespuestaServidor;
 import securevault.cliente.modelo.SesionActual;
 import securevault.cliente.red.ConexionProxy;
@@ -50,8 +51,13 @@ public class FXMLInicioSesionController implements Initializable {
             this.sesion = new SesionActual();
             mostrarVistaCredenciales(true);
         } catch (IOException ex) {
-            lbEstado.setText("Error cargando cliente.properties: " + ex.getMessage());
+            AlertasUI.mostrarError(obtenerVentana(), "Error de configuración",
+                    "Error cargando cliente.properties: " + ex.getMessage());
         }
+    }
+
+    private Window obtenerVentana() {
+        return lbEstado.getScene() != null ? lbEstado.getScene().getWindow() : null;
     }
 
     @FXML
@@ -67,17 +73,20 @@ public class FXMLInicioSesionController implements Initializable {
             payload.addProperty("password", new String(passChars));
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("LOGIN", null, payload.toString());
-            lbEstado.setText(resp.getMensaje());
             if (resp.isExito()) {
+                lbEstado.setText("");
                 this.usuarioPendiente = usuario;
                 lbMfaInfo.setText("Código MFA generado en el servidor para " + usuario + ":");
                 mostrarVistaCredenciales(false);
                 teclado.limpiar();
+            } else {
+                AlertasUI.mostrarAdvertencia(obtenerVentana(), "Acceso denegado", resp.getMensaje());
             }
         } catch (IllegalArgumentException ex) {
-            lbEstado.setText(ex.getMessage());
+            AlertasUI.mostrarAdvertencia(obtenerVentana(), "Datos inválidos", ex.getMessage());
         } catch (IOException | GeneralSecurityException ex) {
-            lbEstado.setText("Error de conexión: " + ex.getMessage());
+            AlertasUI.mostrarError(obtenerVentana(), "Error de conexión",
+                    "Error de conexión: " + ex.getMessage());
         } finally {
             GestorLlaves.limpiar(passChars);
         }
@@ -94,7 +103,7 @@ public class FXMLInicioSesionController implements Initializable {
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("VERIFICAR_MFA", null, payload.toString());
             if (!resp.isExito()) {
-                lbEstado.setText(resp.getMensaje());
+                AlertasUI.mostrarAdvertencia(obtenerVentana(), "Verificación fallida", resp.getMensaje());
                 return;
             }
             JsonObject data = JsonParser.parseString(resp.getPayloadJson()).getAsJsonObject();
@@ -108,12 +117,13 @@ public class FXMLInicioSesionController implements Initializable {
 
             Stage stage = (Stage) lbEstado.getScene().getWindow();
             if (!NavegacionUI.abrirPanelPorRol(stage, gestorLlaves, conexionProxy, sesion)) {
-                lbEstado.setText("Rol desconocido: " + sesion.getRol());
+                AlertasUI.mostrarError(stage, "Error de acceso", "Rol desconocido: " + sesion.getRol());
             }
         } catch (IllegalArgumentException ex) {
-            lbEstado.setText(ex.getMessage());
+            AlertasUI.mostrarAdvertencia(obtenerVentana(), "Código inválido", ex.getMessage());
         } catch (IOException | GeneralSecurityException | JsonParseException ex) {
-            lbEstado.setText("Error verificando MFA: " + ex.getMessage());
+            AlertasUI.mostrarError(obtenerVentana(), "Error de verificación",
+                    "Error verificando MFA: " + ex.getMessage());
         } finally {
             GestorLlaves.limpiar(codigoChars);
             teclado.limpiar();

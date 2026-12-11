@@ -13,7 +13,6 @@ import javafx.collections.FXCollections;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TableCell;
@@ -105,17 +104,17 @@ public class FXMLAutorizadorController implements Initializable {
     private void handleBtnAbrirDoc(ActionEvent event) {
         int idx = lvDocs.getSelectionModel().getSelectedIndex();
         if (idx < 0 || docsActuales == null || idx >= docsActuales.size()) {
-            lbEstado.setText("Seleccione un documento de la lista.");
+            AlertasUI.mostrarAdvertencia(stage, "Documento requerido", "Seleccione un documento de la lista.");
             return;
         }
         DocumentoDTO doc = docsActuales.get(idx);
         try {
             String rutaGuardada = GestorArchivosLocal.abrirDocumentoTemporal(doc);
             if (rutaGuardada != null) {
-                lbEstado.setText("Documento guardado en: " + rutaGuardada);
+                AlertasUI.mostrarInfo(stage, "Documento guardado", "Documento guardado en: " + rutaGuardada);
             }
         } catch (IOException | IllegalArgumentException ex) {
-            lbEstado.setText("No se pudo abrir el documento: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error al abrir documento", "No se pudo abrir el documento: " + ex.getMessage());
         }
     }
 
@@ -132,7 +131,7 @@ public class FXMLAutorizadorController implements Initializable {
     private void resolverOrden(String decision, String accionTexto) {
         OrdenDTO seleccion = tvOrdenes.getSelectionModel().getSelectedItem();
         if (seleccion == null) {
-            lbEstado.setText("Seleccione una orden.");
+            AlertasUI.mostrarAdvertencia(stage, "Selección requerida", "Seleccione una orden.");
             return;
         }
         try {
@@ -152,29 +151,23 @@ public class FXMLAutorizadorController implements Initializable {
                 payload.addProperty("codigoMfa", codigoMfa);
 
                 RespuestaServidor respuesta = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.getToken(), payload.toString());
-                lbEstado.setText(respuesta.getMensaje());
                 if (respuesta.isExito()) {
+                    lbEstado.setText("");
+                    AlertasUI.mostrarInfo(stage, "Orden resuelta", respuesta.getMensaje());
                     cargarOrdenes();
-                } else if (respuesta.getCodigo() == HTTP_FORBIDDEN) {
-                    mostrarAlertaSeguridad(respuesta.getMensaje());
+                } else {
+                    String titulo = respuesta.getCodigo() == HTTP_FORBIDDEN ? "Alerta de Seguridad" : "Operación rechazada";
+                    AlertasUI.mostrarError(stage, titulo, respuesta.getMensaje());
                 }
             } finally {
                 GestorLlaves.limpiar(codigoMfaChars);
             }
         } catch (IllegalArgumentException ex) {
-            lbEstado.setText(ex.getMessage());
+            AlertasUI.mostrarAdvertencia(stage, "Validación", ex.getMessage());
         } catch (IOException | GeneralSecurityException ex) {
-            lbEstado.setText("Error al " + accionTexto.toLowerCase() + ": " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error de resolución",
+                    "Error al " + accionTexto.toLowerCase() + ": " + ex.getMessage());
         }
-    }
-
-    private void mostrarAlertaSeguridad(String mensaje) {
-        Alert alerta = new Alert(Alert.AlertType.ERROR);
-        alerta.initOwner(stage);
-        alerta.setTitle("Alerta de Seguridad");
-        alerta.setHeaderText("Operación bloqueada por el Servidor");
-        alerta.setContentText(mensaje);
-        alerta.showAndWait();
     }
 
     @FXML
@@ -236,10 +229,10 @@ public class FXMLAutorizadorController implements Initializable {
                 List<OrdenDTO> lista = GSON.fromJson(resp.getPayloadJson(), new TypeToken<List<OrdenDTO>>(){}.getType());
                 tvOrdenes.setItems(FXCollections.observableArrayList(lista));
             } else {
-                lbEstado.setText(resp.getMensaje());
+                AlertasUI.mostrarAdvertencia(stage, "Consulta de órdenes", resp.getMensaje());
             }
         } catch (IOException | GeneralSecurityException | JsonParseException ex) {
-            lbEstado.setText("Error cargando órdenes: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error de consulta", "Error cargando órdenes: " + ex.getMessage());
         }
     }
 
@@ -256,17 +249,17 @@ public class FXMLAutorizadorController implements Initializable {
                     lvDocs.getItems().add(d.getNombreArchivo() + " [" + d.getTipoArchivo() + "]");
                 }
             } else {
-                lbEstado.setText(resp.getMensaje());
+                AlertasUI.mostrarAdvertencia(stage, "Documentos", resp.getMensaje());
             }
         } catch (IOException | GeneralSecurityException | JsonParseException ex) {
-            lbEstado.setText("Error cargando documentos: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error de documentos", "Error cargando documentos: " + ex.getMessage());
         }
     }
     
     private char[] solicitarCodigo(OrdenDTO sel, String accionTexto) throws IOException, GeneralSecurityException {
         RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.getToken(), "{}");
         if (!mfaResp.isExito()) {
-            lbEstado.setText(mfaResp.getMensaje());
+            AlertasUI.mostrarError(stage, "Error MFA", mfaResp.getMensaje());
             return null;
         }
         return TecladoVirtual.pedirCodigo(

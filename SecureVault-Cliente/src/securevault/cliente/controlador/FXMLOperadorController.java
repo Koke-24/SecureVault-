@@ -72,7 +72,8 @@ public class FXMLOperadorController implements Initializable {
     @FXML
     private void handleBtnAdjuntar(ActionEvent event) {
         if (documentosAdjuntos.size() >= MAX_DOCUMENTOS) {
-            lbEstado.setText("Máximo " + MAX_DOCUMENTOS + " documentos permitidos por orden.");
+            AlertasUI.mostrarAdvertencia(stage, "Límite de documentos",
+                    "Máximo " + MAX_DOCUMENTOS + " documentos permitidos por orden.");
             return;
         }
         FileChooser fc = new FileChooser();
@@ -88,9 +89,9 @@ public class FXMLOperadorController implements Initializable {
                 lvDocs.getItems().add(file.getName() + " (" + tamanoKb + " KB)");
                 lbEstado.setText("Documento agregado (" + documentosAdjuntos.size() + "/" + MAX_DOCUMENTOS + ").");
             } catch (IllegalArgumentException ex) {
-                lbEstado.setText(ex.getMessage());
+                AlertasUI.mostrarAdvertencia(stage, "Documento inválido", ex.getMessage());
             } catch (IOException ex) {
-                lbEstado.setText("Error leyendo archivo: " + ex.getMessage());
+                AlertasUI.mostrarError(stage, "Error de lectura", "Error leyendo archivo: " + ex.getMessage());
             }
         }
     }
@@ -105,7 +106,8 @@ public class FXMLOperadorController implements Initializable {
     private void handleBtnEnviar(ActionEvent event) {
         try {
             if (documentosAdjuntos.isEmpty() || documentosAdjuntos.size() > MAX_DOCUMENTOS) {
-                lbEstado.setText("Debe adjuntar entre 1 y " + MAX_DOCUMENTOS + " documentos de respaldo.");
+                AlertasUI.mostrarAdvertencia(stage, "Documentos requeridos",
+                        "Debe adjuntar entre 1 y " + MAX_DOCUMENTOS + " documentos de respaldo.");
                 return;
             }
             OrdenDTO orden = new OrdenDTO();
@@ -120,19 +122,22 @@ public class FXMLOperadorController implements Initializable {
                     sesion.getUsuario(), orden.obtenerCadenaFirmaSolicitante()));
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("CREAR_ORDEN", sesion.getToken(), GSON.toJson(orden));
-            lbEstado.setText(resp.getMensaje());
             if (resp.isExito()) {
+                lbEstado.setText("");
+                AlertasUI.mostrarInfo(stage, "Orden registrada", resp.getMensaje());
                 tfMonto.clear();
                 tfBeneficiario.clear();
                 taDescripcion.clear();
                 documentosAdjuntos.clear();
                 lvDocs.getItems().clear();
                 cargarOrdenes();
+            } else {
+                AlertasUI.mostrarError(stage, "Orden rechazada", resp.getMensaje());
             }
         } catch (IllegalArgumentException ex) {
-            lbEstado.setText(ex.getMessage());
+            AlertasUI.mostrarAdvertencia(stage, "Validación de orden", ex.getMessage());
         } catch (IOException | GeneralSecurityException ex) {
-            lbEstado.setText("Error enviando orden: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error enviando orden", "Error enviando orden: " + ex.getMessage());
         }
     }
 
@@ -173,10 +178,10 @@ public class FXMLOperadorController implements Initializable {
                 List<OrdenDTO> lista = GSON.fromJson(resp.getPayloadJson(), new TypeToken<List<OrdenDTO>>(){}.getType());
                 tvOrdenes.setItems(FXCollections.observableArrayList(lista));
             } else {
-                lbEstado.setText(resp.getMensaje());
+                AlertasUI.mostrarAdvertencia(stage, "Consulta de órdenes", resp.getMensaje());
             }
         } catch (IOException | GeneralSecurityException | JsonParseException ex) {
-            lbEstado.setText("Error cargando órdenes: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error de consulta", "Error cargando órdenes: " + ex.getMessage());
         }
     }
 }

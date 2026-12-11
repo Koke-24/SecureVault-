@@ -11,6 +11,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import securevault.cliente.controlador.AlertasUI;
 import securevault.cliente.modelo.RespuestaServidor;
 import securevault.cliente.red.ConexionProxy;
 import securevault.cliente.seguridad.GestorLlaves;
@@ -42,12 +43,13 @@ public class ClienteMalicioso extends Application {
         taRespuesta.setWrapText(true);
         taRespuesta.setPrefRowCount(FILAS_TEXTAREA);
 
-        final ConexionProxy conexionProxy = inicializarConexion(taRespuesta);
+        final ConexionProxy conexionProxy = inicializarConexion(stage);
 
         btnAlterarBit.setOnAction(event -> {
             String tokenTexto = taToken.getText() == null ? "" : taToken.getText().trim();
             if (tokenTexto.isEmpty()) {
-                taRespuesta.setText("Ingresa un token JWT primero para poder alterarlo.");
+                AlertasUI.mostrarAdvertencia(stage, "Token requerido",
+                        "Ingresa un token JWT primero para poder alterarlo.");
                 return;
             }
             String[] partes = tokenTexto.split("\\.");
@@ -58,18 +60,21 @@ public class ClienteMalicioso extends Application {
                 taToken.setText(partes[0] + "." + new String(payloadChars) + "." + partes[2]);
                 taRespuesta.setText("Se alteró 1 carácter en el payload del token.");
             } else {
-                taRespuesta.setText("El texto no tiene formato JWT de 3 partes (Header.Payload.Signature).");
+                AlertasUI.mostrarAdvertencia(stage, "Formato inválido",
+                        "El texto no tiene formato JWT de 3 partes (Header.Payload.Signature).");
             }
         });
 
         btnEnviar.setOnAction(event -> {
             if (conexionProxy == null) {
-                taRespuesta.setText("No hay conexión configurada (revise cliente.properties).");
+                AlertasUI.mostrarError(stage, "Sin conexión",
+                        "No hay conexión configurada (revise cliente.properties).");
                 return;
             }
             String raw = taToken.getText() == null ? "" : taToken.getText().trim();
             if (raw.isEmpty()) {
-                taRespuesta.setText("Ingresa un token JWT antes de enviarlo al servidor.");
+                AlertasUI.mostrarAdvertencia(stage, "Token requerido",
+                        "Ingresa un token JWT antes de enviarlo al servidor.");
                 return;
             }
             try {
@@ -77,9 +82,10 @@ public class ClienteMalicioso extends Application {
                 RespuestaServidor resp = conexionProxy.enviarPeticion("LISTAR_ORDENES", token, "{}");
                 taRespuesta.setText("Código: " + resp.getCodigo() + "\nÉxito: " + resp.isExito() + "\nMensaje: " + resp.getMensaje());
             } catch (IllegalArgumentException ex) {
-                taRespuesta.setText(ex.getMessage());
+                AlertasUI.mostrarAdvertencia(stage, "Token inválido", ex.getMessage());
             } catch (IOException | GeneralSecurityException ex) {
-                taRespuesta.setText("Error de comunicación: " + ex.getMessage());
+                AlertasUI.mostrarError(stage, "Error de comunicación",
+                        "Error de comunicación: " + ex.getMessage());
             }
         });
 
@@ -94,11 +100,12 @@ public class ClienteMalicioso extends Application {
         stage.show();
     }
 
-    private ConexionProxy inicializarConexion(TextArea taRespuesta) {
+    private ConexionProxy inicializarConexion(Stage stage) {
         try {
             return new ConexionProxy(new GestorLlaves());
         } catch (IOException ex) {
-            taRespuesta.setText("Error inicializando cliente.properties: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error de configuración",
+                    "Error inicializando cliente.properties: " + ex.getMessage());
             return null;
         }
     }

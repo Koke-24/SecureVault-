@@ -68,9 +68,7 @@ public final class NavegacionUI {
         try {
             mostrarInicioSesion(stage);
         } catch (IOException ex) {
-            if (etiquetaEstado != null) {
-                etiquetaEstado.setText("Error regresando a login: " + ex.getMessage());
-            }
+            AlertasUI.mostrarError(stage, "Error de navegación", "Error regresando a login: " + ex.getMessage());
         }
     }
 

@@ -79,7 +79,7 @@ public class FXMLAuditorController implements Initializable {
     @FXML
     private void handleBtnValidar(ActionEvent event) {
         if (todosLosRegistros == null || todosLosRegistros.isEmpty()) {
-            lbResultado.setText("No hay registros cargados para validar.");
+            AlertasUI.mostrarAdvertencia(stage, "Auditoría", "No hay registros cargados para validar.");
             return;
         }
         auditarCadenaCompleta();
@@ -187,10 +187,10 @@ public class FXMLAuditorController implements Initializable {
                 aplicarFiltro();
                 lbResultado.setText("Se cargaron " + todosLosRegistros.size() + " registros. Presione 'Validar' para verificar cada elemento.");
             } else {
-                lbResultado.setText(resp.getMensaje());
+                AlertasUI.mostrarAdvertencia(stage, "Consulta de bitácora", resp.getMensaje());
             }
         } catch (IOException | GeneralSecurityException | JsonParseException ex) {
-            lbResultado.setText("Error cargando bitácora: " + ex.getMessage());
+            AlertasUI.mostrarError(stage, "Error de bitácora", "Error cargando bitácora: " + ex.getMessage());
         }
     }
 
