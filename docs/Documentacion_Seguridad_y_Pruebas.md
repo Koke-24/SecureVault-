@@ -2,47 +2,47 @@
 
 ## 1. Matriz de Evaluación de Vulnerabilidades y Riesgos
 
-| # | Debilidad (Bug) | Vulnerabilidad | Amenaza | Riesgo | Categoría OWASP Top 10 | Mitigación Implementada (Verificable en Código) |
+| # | Debilidad (Bug) | Vulnerabilidad | Amenaza | Riesgo | Categoría OWASP Top 10: 2025 | Mitigación Implementada (Verificable en Código) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | Transmisión en claro de JSON y credenciales por Socket TCP. | Falta de cifrado en tránsito entre Cliente y Proxy. | Un atacante en la LAN realiza *Sniffing* (Wireshark) y captura contraseñas, tokens o montos. | **Alto** — Exposición de credenciales y datos financieros sensibles. | **A02:2021 – Cryptographic Failures** | Cifrado híbrido (`RSA/ECB/PKCS1Padding` + `AES/CBC/PKCS5Padding` con IV aleatorio de 16 bytes) en `CifradoHibridoUtil.java` y `GestorLlaves.java`. |
-| 2 | Concatenación directa de entradas en consultas SQL. | Inyección SQL (SQLi) en login o creación/consulta de órdenes. | Un atacante inyecta `' OR '1'='1` o `UNION SELECT` para evadir autenticación o extraer tablas. | **Crítico** — Compromiso total de la base de datos. | **A03:2021 – Injection** | Uso estricto de `PreparedStatement` en `UsuarioDAO.java`, `OrdenDAO.java`, `BitacoraDAO.java` y `GestorTokens.java`, más validación previa con primitivas inmutables (`MontoPositivo`, `TextoSeguro`). |
-| 3 | Aceptar tokens JWT sin verificar firma HMAC ni revocación. | Falsificación o reutilización de tokens de sesión. | Un atacante modifica `role` a `AUTORIZADOR` en el payload o reusa un token tras cerrar sesión. | **Crítico** — Escalación de privilegios y suplantación de identidad. | **A07:2021 – Identification and Authentication Failures** | `GestorTokens.java` valida firma `HmacSHA256` en tiempo constante (`MessageDigest.isEqual`), expiración `exp` y consulta `tokens_revocados` en MySQL. |
-| 4 | Aceptar conexiones y tramas ilimitadas en el socket público. | Ausencia de control de tasa y tamaño máximo de buffer. | Un atacante lanza inundación de conexiones o envía un payload de cientos de MB para agotar memoria/CPU. | **Alto** — Denegación de Servicio (DoS) del servidor. | **A04:2021 – Insecure Design** | `ProxyMain.java` aplica *Rate Limiting* por IP (`20 req/s`) y lectura acotada `maxBufferBytes` (`10 MB`) antes de reenviar al backend. |
-| 5 | Conexión de BD con `root` y bitácora sin verificación de integridad. | Modificación o borrado directo de registros en `bitacora_seguridad`. | Un atacante o administrador malicioso altera registros en MySQL para ocultar fraude (*Tampering*). | **Alto** — Pérdida de trazabilidad y evidencia forense. | **A09:2021 – Security Logging and Monitoring Failures** | Usuario MySQL de menor privilegio (`sv_app` sin `UPDATE` ni `DELETE` en `bitacora_seguridad`) + cadena `SHA-256` verificada elemento por elemento en `PanelAuditor.java`. |
-| 6 | Almacenamiento de contraseñas y llaves privadas como `String` inmutables. | Permanencia de secretos en el heap de la JVM. | Volcado de memoria (*Memory Dump*) exponiendo contraseñas o llaves privadas en texto claro. | **Medio** — Filtración de secretos locales en memoria. | **A05:2021 – Security Misconfiguration** | Uso de `char[]` y `byte[]` sobreescritos inmediatamente con ceros (`Arrays.fill`) en `HashPassword.java`, `ReadOnceUtil.java` y `GestorLlaves.java`. |
+| 1 | Transmisión en claro de JSON y credenciales por Socket TCP o aceptación de respuestas sin cifrar. | Falta de confidencialidad e integridad en tránsito entre Cliente y Proxy. | Un atacante en la LAN realiza *Sniffing* (Wireshark) o MITM para capturar credenciales/tokens o inyectar respuestas falsas. | **Alto** — Exposición de credenciales y suplantación de respuestas. | **A04:2025 – Cryptographic Failures** | Cifrado híbrido (`RSA/ECB/PKCS1Padding` + `AES/CBC/PKCS5Padding` con IV aleatorio de 16 bytes) en `CifradoHibridoUtil.java` y `GestorLlaves.java`. `ConexionProxy.java` rechaza respuestas exitosas sin cifrar. |
+| 2 | Concatenación directa de entradas en consultas SQL y carga de archivos sin validar firma binaria. | Inyección SQL (SQLi) o carga de archivos maliciosos disfrazados por extensión. | Un atacante inyecta SQL para evadir autenticación o adjunta ejecutables renombrados a `.pdf` con rutas `../`. | **Crítico** — Compromiso de base de datos o ejecución en cliente. | **A05:2025 – Injection** | `PreparedStatement` estricto en `UsuarioDAO.java`, `OrdenDAO.java`, `BitacoraDAO.java` y `GestorTokens.java`; primitivas inmutables (`MontoPositivo`, `TextoSeguro`, `ListaDocumentos` con validación de *magic bytes* y nombre). |
+| 3 | Aceptar tokens JWT sin validar cabecera `alg`, firma o revocación, y reenvío de paquetes capturados. | Falsificación de tokens, reutilización tras cierre de sesión o ataques de repetición (*Replay*). | Un atacante altera `role` en el payload, usa `alg: none`, reutiliza un JWT cerrado o reenvía un sobre cifrado capturado. | **Crítico** — Escalación de privilegios, suplantación y duplicación de órdenes. | **A07:2025 – Authentication Failures** | `GestorTokens.java` valida cabecera (`alg: HS256`, `typ: JWT`), firma `HmacSHA256` en tiempo constante, expiración `exp` y `tokens_revocados`; `AntiReplayCache.java` valida `timestamp` y `nonce` único. |
+| 4 | Aceptar conexiones sin límite de tasa, buffer ni timeout de lectura en sockets expuestos. | Ausencia de control de tasa, tamaño de trama y tiempos de espera TCP. | Un atacante lanza inundación de conexiones, tramas de cientos de MB o conexiones abiertas sin datos (*Slowloris*). | **Alto** — Denegación de Servicio (DoS) del servidor. | **A06:2025 – Insecure Design** | `ProxyMain.java` (proyecto independiente `SecureVault-Proxy`) aplica *Rate Limiting* por IP (`20 req/s`), `maxBufferBytes` (`10 MB`) y `setSoTimeout`; `ServidorMain.java` limita trama a `12 MB` y aplica `setSoTimeout`. |
+| 5 | Conexión de BD con `root`, acceso sin validación de rol en consultas y bitácora sin integridad encadenada. | Alteración o borrado directo en `bitacora_seguridad`, condiciones de carrera o acceso indebido entre roles. | Un atacante altera/elimina registros en MySQL (*Tampering*) o un rol `AUDITOR` consulta órdenes financieras vía socket. | **Alto** — Pérdida de evidencia forense y divulgación de datos. | **A09:2025 – Security Logging and Alerting Failures** / **A01:2025 – Broken Access Control** | Cuenta MySQL `sv_app` (sin `UPDATE`/`DELETE` en `bitacora_seguridad`), registro secuencial tras `commit()` en `BitacoraDAO.java`, validación de cadena completa en `FXMLAuditorController.java` y bloqueo de `LISTAR_ORDENES` por rol. |
+| 6 | Secretos como `String` en memoria, placeholders sin validar y exposición de errores internos. | Permanencia de secretos en el heap, arranque con claves de plantilla o fuga de mensajes de excepción. | Volcado de memoria (*Memory Dump*) o explotación de mensajes `500` con detalles de JDBC/SQL. | **Medio** — Filtración de secretos y detalles internos de infraestructura. | **A02:2025 – Security Misconfiguration** / **A10:2025 – Mishandling of Exceptional Conditions** | Patrón *Read-Once* (`char[]`/`byte[]` limpiados con `Arrays.fill`), validación obligatoria de secretos al arranque en `ConfigServidor.java` y `ProxyMain.java`, y respuestas `500` genéricas en `ServidorMain.java`. |
 
 ---
 
 ## 2. Protocolo de Pruebas de Seguridad y Evidencias (Pentesting Controlado)
 
 > [!NOTE]
-> Ejecutar las pruebas con **Máquina B** corriendo MySQL + `ServidorMain` (puerto `5006`) + `ProxyMain` (puerto `5005`) y **Máquina A** corriendo `SecureVault-Cliente` apuntando a la IP de Máquina B en `cliente.properties`.
+> Ejecutar en orden: (1) MySQL + `SecureVault-Servidor` (`127.0.0.1:5006`), (2) `SecureVault-Proxy` (`:5005`) y (3) `SecureVault-Cliente` apuntando a la IP del Proxy en `cliente.properties`.
 
 ### Prueba 1: Anti-Sniffing (Tráfico Cifrado en Socket TCP)
-- **Objetivo:** Comprobar que el tráfico entre Cliente y Proxy viaja cifrado e ilegible.
-- **Procedimiento:**
-  1. En Máquina A o B, abrir **Wireshark** y aplicar el filtro: `tcp.port == 5005`.
+* **Objetivo:** Comprobar que el tráfico entre Cliente y Proxy viaja cifrado e ilegible.
+* **Procedimiento:**
+  1. Abrir **Wireshark** y aplicar el filtro: `tcp.port == 5005`.
   2. Iniciar sesión en `SecureVault-Cliente` con `operador1` / `Secure2026!` y enviar una orden.
-  3. En Wireshark, hacer clic derecho sobre un paquete hacia el puerto `5005` $\rightarrow$ *Follow* $\rightarrow$ *TCP Stream*.
-- **Resultado Esperado (Evidencia a capturar):** Se observa únicamente el JSON del `SobreHibrido` (`llaveAesCifrada`, `iv`, `datosCifrados` en Base64), sin contraseñas, tokens ni montos en texto plano.
+  3. En Wireshark, seleccionar un paquete hacia el puerto `5005` $\rightarrow$ *Follow* $\rightarrow$ *TCP Stream*.
+* **Resultado Esperado (Evidencia a capturar):** Se observa únicamente el JSON del `SobreHibrido` (`llaveAesCifrada`, `iv`, `datosCifrados` en Base64), sin contraseñas, tokens ni montos en texto plano.
 
 ### Prueba 2: Integridad de Bitácora (Tampering en MySQL)
-- **Objetivo:** Comprobar que el módulo Auditor detecta cualquier alteración manual en `bitacora_seguridad` elemento por elemento.
-- **Procedimiento:**
-  1. Generar actividad previa (login y creación de orden) para tener varios registros en `bitacora_seguridad`.
+* **Objetivo:** Comprobar que el módulo Auditor detecta cualquier alteración o eliminación manual en `bitacora_seguridad`.
+* **Procedimiento:**
+  1. Generar actividad previa (inicio de sesión y creación de orden) para contar con múltiples registros en `bitacora_seguridad`.
   2. Conectarse a MySQL con un usuario administrador (fuera de `sv_app`) y alterar manualmente un registro intermedio:
      ```sql
      UPDATE securevault.bitacora_seguridad
      SET detalle = 'MONTO ALTERADO MANUALMENTE'
      WHERE id_registro = 2;
      ```
-  3. Iniciar sesión en `SecureVault-Cliente` como `auditor1` y presionar el botón **Validar** en `PanelAuditor`.
-- **Resultado Esperado (Evidencia a capturar):** El registro `#2` (y los subsecuentes si se rompe el encadenamiento) se resaltan en rojo como **`NO VÁLIDO (TAMPERING)`**, mientras el registro `#1` permanece en verde como **`VÁLIDO`**.
+  3. Iniciar sesión en `SecureVault-Cliente` como `auditor1` y presionar el botón **Validar** en `FXMLAuditorController`.
+* **Resultado Esperado (Evidencia a capturar):** El registro `#2` y los registros encadenados posteriores se muestran resaltados en rojo como **`NO VÁLIDO (TAMPERING)`**, mientras el registro `#1` permanece en verde como **`VÁLIDO`**.
 
 ### Prueba 3: No Repudio / Integridad de Token y Firma
-- **Objetivo:** Comprobar que el Servidor Central rechaza inmediatamente cualquier manipulación de firma digital o token JWT.
-- **Procedimiento:**
+* **Objetivo:** Comprobar que el Servidor Central rechaza cualquier manipulación de firma digital o token JWT.
+* **Procedimiento:**
   1. Crear una orden válida como `operador1`.
-  2. Para probar **Integridad de Firma**, alterar 1 carácter de `firma_solicitante` directamente en la tabla `ordenes` de MySQL (simulando manipulación) e intentar **Aprobar** dicha orden como `autorizador1`.
-  3. Para probar **Integridad de Token**, copiar el JWT impreso en consola al iniciar sesión, ejecutar `securevault.cliente.pruebas.ClienteMalicioso`, pegar el token, presionar **Alterar 1 carácter en Payload** y luego **Enviar Token al Servidor**.
-- **Resultado Esperado (Evidencia a capturar):** El servidor rechaza la operación con código **`403`** (`ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados`) o **`401`** (`Token inválido o revocado`), y registra el incidente en `bitacora_seguridad`.
+  2. Para probar **Integridad de Firma**, alterar 1 carácter de `firma_solicitante` directamente en la tabla `ordenes` de MySQL e intentar **Aprobar** o **Rechazar** dicha orden como `autorizador1`.
+  3. Para probar **Integridad de Token**, iniciar `SecureVault-Cliente` con `-Dsecurevault.debug=true` para copiar el JWT de consola, ejecutar `securevault.cliente.pruebas.ClienteMalicioso`, pegar el token, presionar **Alterar 1 carácter en Payload** y luego **Enviar Token al Servidor**.
+* **Resultado Esperado (Evidencia a capturar):** El servidor rechaza la operación con código **`403`** (`ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados`), manteniendo la orden bloqueada en `PENDIENTE`, o **`401`** (`Token inválido o revocado`), registrando el incidente en `bitacora_seguridad`.

@@ -109,13 +109,15 @@ flowchart LR
   4. El sistema verifica que el autorizador no sea el mismo solicitante, valida el código MFA, comprueba la integridad y autenticidad de la firma del solicitante y valida la firma del autorizador.
   5. El sistema actualiza el estado de la orden a aprobada y registra el evento en la bitácora.
 - **Flujo Alterno A1 (Rechazar orden):**
-  1. El autorizador decide rechazar la orden a su discreción.
-  2. El autorizador firma digitalmente la decisión de rechazo.
-  3. El sistema verifica la firma del autorizador, marca la orden como rechazada y registra el evento en la bitácora.
+  1. El autorizador selecciona rechazar la orden.
+  2. El sistema genera y solicita un código de verificación MFA al autorizador mediante el teclado virtual.
+  3. El autorizador ingresa el código MFA y firma digitalmente la decisión de rechazo.
+  4. El sistema verifica segregación de funciones, código MFA, integridad de la firma del solicitante y firma del autorizador.
+  5. El sistema actualiza el estado de la orden a rechazada y registra el evento en la bitácora.
 - **Flujo de Excepción E1 (Intento de autoaprobación):**
   - Si el usuario intenta resolver su propia solicitud, el sistema bloquea la acción y registra la violación de segregación de funciones.
-- **Flujo de Excepción E2 (Firma del solicitante alterada):**
-  - Si al intentar aprobar se detecta que la firma del solicitante no coincide con los datos de la orden, el sistema rechaza la aprobación y registra una alerta de seguridad en la bitácora.
+- **Flujo de Excepción E2 (Firma o datos del solicitante alterados — Bloqueo forense):**
+  - Si al aprobar o rechazar se detecta que la firma del solicitante o los datos cifrados de la orden fueron alterados en la base de datos, el sistema rechaza la operación (`403`), registra la alerta de seguridad en la bitácora y mantiene la orden congelada en estado `PENDIENTE` para preservar la evidencia forense.
 
 ---
 
@@ -317,15 +319,18 @@ sequenceDiagram
     participant DB as Base de Datos
 
     AU->>C: Selecciona rechazar orden
-    C->>C: Firma decisión de rechazo con llave privada
-    C->>P: Envía rechazo y firma cifrados
+    C->>P: Pide código MFA de autorización
     P->>S: Reenvía petición autenticada
-    S->>S: Verifica segregación y firma del autorizador
+    S-->>C: Genera código MFA
+    AU->>C: Ingresa código MFA y firma decisión de rechazo
+    C->>P: Envía rechazo, MFA y firma cifrados
+    P->>S: Reenvía petición autenticada
+    S->>S: Verifica segregación, MFA, firma del solicitante y firma del autorizador
     S->>DB: Actualiza orden como RECHAZADA y registra bitácora
     S-->>C: Confirma rechazo
 ```
 
-### CU-05 — Flujo de Excepción E1 y E2: Autoaprobación o Firma del Solicitante Alterada
+### CU-05 — Flujo de Excepción E1 y E2: Autoaprobación o Integridad Alterada
 ```mermaid
 sequenceDiagram
     participant C as Cliente Visual
@@ -333,14 +338,14 @@ sequenceDiagram
     participant S as Servidor Central
     participant DB as Base de Datos
 
-    C->>P: Envía solicitud de aprobación
+    C->>P: Envía solicitud de resolución (aprobación o rechazo)
     P->>S: Reenvía petición autenticada
-    alt Mismo solicitante intenta aprobar
+    alt Mismo solicitante intenta resolver
         S->>DB: Registra violación de segregación
         S-->>C: Rechaza operación (Prohibido autoaprobar)
-    else Firma del solicitante no válida
+    else Firma o datos cifrados del solicitante alterados
         S->>DB: Registra alerta de integridad alterada
-        S-->>C: Rechaza aprobación con alerta de seguridad
+        S-->>C: Rechaza operación y congela orden en PENDIENTE (Bloqueo forense)
     end
 ```
 
@@ -385,7 +390,8 @@ sequenceDiagram
     S->>DB: Guarda token en lista de revocados y registra cierre
     S-->>C: Confirma cierre de sesión
     Note over C,S: Si se intenta usar el mismo token después:
-    C->>S: Petición con token revocado
+    C->>P: Petición con token revocado
+    P->>S: Reenvía petición autenticada
     S->>DB: Verifica token en lista de revocados
     S-->>C: Rechaza petición (Token revocado)
 ```

@@ -19,10 +19,10 @@ El sistema opera bajo un modelo de **Confianza Cero** dividido en cuatro capas a
 [Cliente Visual JavaFX (FXML)]
        │  Socket TCP (Cifrado Híbrido RSA + AES/CBC/IV + JWT)
        ▼
-[Proxy / Firewall de Aplicación (:5005)]  ◄── Rate Limiting + Max Buffer + PSK
-       │  Socket TCP (Autenticación M2M: Access Key ID + HmacSHA256)
+[Proxy / Firewall de Aplicación (:5005)]  ◄── SecureVault-Proxy (Rate Limiting + Max Buffer + PSK)
+       │  Socket TCP (Autenticación M2M: Access Key ID + Timestamp + Nonce + HmacSHA256)
        ▼
-[Servidor Central (:5006)]                ◄── Primitivas Inmutables + SHA256withRSA + AES en reposo
+[Servidor Central (127.0.0.1:5006)]       ◄── SecureVault-Servidor (Primitivas Inmutables + SHA256withRSA + AES)
        │  JDBC (PreparedStatement + Usuario Menor Privilegio)
        ▼
 [Base de Datos MySQL: securevault]
@@ -46,10 +46,13 @@ El sistema opera bajo un modelo de **Confianza Cero** dividido en cuatro capas a
 2. **Base de datos (MySQL 8):**
    Ejecutar [SecureVault_completo.sql](SecureVault_completo.sql) para crear la base `securevault`, el usuario `sv_app` y los usuarios iniciales (`operador1`, `autorizador1`, `auditor1` — contraseña `Secure2026!`).
 3. **Abrir en Apache NetBeans (JDK 8):**
-   Abrir los proyectos `SecureVault-Servidor` y `SecureVault-Cliente`.
-4. **Ejecutar:**
-   - Iniciar primero `SecureVault-Servidor` (arranca `ServidorMain` en `:5006` y `ProxyMain` en `:5005`).
-   - Iniciar `SecureVault-Cliente` (para pruebas en 2 máquinas, actualizar `proxy.host` en `cliente.properties` con la IP del servidor).
+   Abrir los proyectos `SecureVault-Servidor`, `SecureVault-Proxy` y `SecureVault-Cliente`.
+4. **Configuración y variables de entorno:**
+   Copiar las plantillas `*.properties.example` como `servidor.properties`, `proxy.properties` y `cliente.properties`. El sistema prioriza las variables de entorno `SECUREVAULT_PROXY_PSK`, `SECUREVAULT_JWT_SECRET`, `SECUREVAULT_AES_KEY`, `SECUREVAULT_HOST_BIND` y `SECUREVAULT_SMTP_*` sobre los archivos locales.
+5. **Orden de ejecución:**
+   - Iniciar `SecureVault-Servidor` (`ServidorMain` en `127.0.0.1:5006`).
+   - Iniciar `SecureVault-Proxy` (`ProxyMain` en `:5005`).
+   - Iniciar `SecureVault-Cliente`.
 
 ---
 
