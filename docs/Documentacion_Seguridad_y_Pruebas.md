@@ -25,6 +25,11 @@
   2. Iniciar sesión en `SecureVault-Cliente` con `operador1` / `Operador#2026!` y enviar una orden.
   3. En Wireshark, seleccionar un paquete hacia el puerto `5005` $\rightarrow$ *Follow* $\rightarrow$ *TCP Stream*.
 * **Resultado Esperado (Evidencia a capturar):** Se observa únicamente el JSON del `SobreHibrido` (`llaveAesCifrada`, `iv`, `datosCifrados` en Base64), sin contraseñas, tokens ni montos en texto plano.
+* **Evidencia:**
+
+  ![Captura de tráfico TCP en Wireshark (puerto 5005)](Evidencias/Prueba1-Wireshark.png)
+
+  ![Contenido de la trama TCP cifrada (SobreHibrido)](Evidencias/Prueba1-Trama.png)
 
 ### Prueba 2: Integridad de Bitácora (Tampering en MySQL)
 * **Objetivo:** Comprobar que el módulo Auditor detecta cualquier alteración o eliminación manual en `bitacora_seguridad`.
