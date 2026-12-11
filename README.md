@@ -59,4 +59,3 @@ El sistema opera bajo un modelo de **Confianza Cero** dividido en cuatro capas a
 ## Documentación
 - [Documentación de Ingeniería de Software (Casos de Uso y Secuencia)](docs/Documentacion_Ingenieria_Software.md)
 - [Documentación Especializada de Seguridad y Protocolo de Pruebas](docs/Documentacion_Seguridad_y_Pruebas.md)
-- [Notas de Arquitectura y Defensa — Equipo 4](docs/Notas_Arquitectura_y_Defensa_Equipo4.md)
