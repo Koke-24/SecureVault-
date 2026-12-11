@@ -2,38 +2,7 @@
 
 ## 1. Diagrama de Casos de Uso
 
-```mermaid
-%%{init: {'flowchart': {'curve': 'linear'}}}%%
-flowchart LR
-    OP["«actor» OPERADOR"]
-    AU["«actor» AUTORIZADOR"]
-    AD["«actor» AUDITOR"]
-
-    subgraph SECUREVAULT["SECUREVAULT"]
-        CU1(["CU-01: Iniciar Sesión"])
-        CU2(["CU-02: Registrar Orden Financiera"])
-        CU3(["CU-03: Consultar Órdenes"])
-        CU4(["CU-04: Consultar Documentos"])
-        CU5(["CU-05: Evaluar Orden Financiera"])
-        CU6(["CU-06: Auditar Bitácora"])
-        CU7(["CU-07: Cerrar Sesión"])
-    end
-
-    OP --- CU1
-    OP --- CU2
-    OP --- CU3
-    OP --- CU7
-
-    AU --- CU1
-    AU --- CU3
-    AU --- CU4
-    AU --- CU5
-    AU --- CU7
-
-    AD --- CU1
-    AD --- CU6
-    AD --- CU7
-```
+![[Diagramas/CasosDeUso.png]]
 
 ---
 
@@ -166,7 +135,7 @@ flowchart LR
   8. **SECUREVAULT (cliente)** recibe la confirmación y refresca la tabla en **GUI-Autorizador**.
 - **Flujos Alternos:**
   - **FA-01 (Rechazar orden):**
-    1. El **AUTORIZADOR** presiona **Rechazar Orden (Firma)** en la pantalla **GUI-Autorizador**.
+    1. El **AUTORIZADOR** presiona **Rechazar Orden (MFA + Firma)** en la pantalla **GUI-Autorizador**.
     2. Se ejecutan los pasos 2 a 6 del flujo normal firmando la decisión `RECHAZADA`.
     3. **SECUREVAULT (base de datos)** actualiza la orden a `RECHAZADA` y registra `ORDEN_RECHAZADA` en la bitácora.
     4. **SECUREVAULT (cliente)** refresca la tabla en **GUI-Autorizador**.
@@ -179,7 +148,7 @@ flowchart LR
     2. **SECUREVAULT (servidor)** registra `SEGREGACION_VIOLADA` en la bitácora y rechaza la petición.
     3. **SECUREVAULT (cliente)** muestra el mensaje de rechazo en la pantalla **GUI-Autorizador**.
   - **EX-02 (Orden ya resuelta o inexistente):**
-    1. **SECUREVAULT (servidor)** detecta que la orden no existe o ya no está en estado `PENDIENTE` y rechaza la operación.
+    1. **SECUREVAULT (cliente)** o **SECUREVAULT (servidor)** detecta antes de emitir el código MFA que la orden no existe o ya no está en estado `PENDIENTE` y rechaza la operación.
     2. **SECUREVAULT (cliente)** muestra el error en la pantalla **GUI-Autorizador**.
   - **EX-03 (Código MFA inválido o expirado):**
     1. **SECUREVAULT (servidor)** detecta que el código MFA es incorrecto o expiró.
@@ -246,561 +215,103 @@ flowchart LR
 ## 3. Diagramas de Secuencia (Uno por Cada Flujo)
 
 ### CU-01 — Flujo Normal: Iniciar Sesión
-```mermaid
-sequenceDiagram
-    participant U as USUARIO
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    U->>C: Ingresa usuario y contraseña en GUI-Autenticación, presiona Iniciar Sesión
-    C->>C: Valida formato, limpia contraseña en memoria y cifra petición
-    C->>P: Envía LOGIN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>DB: Solicita datos del USUARIO
-    DB-->>S: Entrega registro del USUARIO
-    S->>S: Verifica PBKDF2, genera código MFA y envía por correo
-    S->>DB: Registra MFA_SOLICITADO en bitácora
-    S-->>P: Confirma MFA requerido
-    P-->>C: Reenvía respuesta cifrada
-    C-->>U: Habilita panel MFA en GUI-Autenticación
-    U->>C: Ingresa código MFA recibido por correo con teclado virtual y presiona Verificar MFA
-    C->>P: Envía VERIFICAR_MFA cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida MFA y genera token de sesión
-    S->>DB: Resetea intentos_fallidos y registra LOGIN_EXITOSO en bitácora
-    S-->>P: Entrega token y rol
-    P-->>C: Reenvía respuesta cifrada
-    C-->>U: Abre GUI-Operador, GUI-Autorizador o GUI-Auditor
-```
+![[Diagramas/CU-01-FN.png]]
 
 ### CU-01 — EX-01: Credenciales Inválidas o Cuenta Bloqueada
-```mermaid
-sequenceDiagram
-    participant U as USUARIO
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    U->>C: Ingresa credenciales incorrectas en GUI-Autenticación
-    C->>P: Envía LOGIN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>DB: Consulta usuario
-    DB-->>S: Devuelve resultado
-    S->>S: Detecta usuario inactivo, inexistente o contraseña incorrecta
-    S->>DB: Incrementa intentos_fallidos y registra LOGIN_FALLIDO / CUENTA_BLOQUEADA
-    S-->>P: Rechaza acceso (401 / 403)
-    P-->>C: Reenvía rechazo cifrado
-    C-->>U: Muestra mensaje de rechazo en GUI-Autenticación
-```
+![[Diagramas/CU-01-EX-01.png]]
 
 ### CU-01 — EX-02: Código MFA Inválido o Expirado
-```mermaid
-sequenceDiagram
-    participant U as USUARIO
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    U->>C: Ingresa código MFA incorrecto o vencido en GUI-Autenticación
-    C->>P: Envía VERIFICAR_MFA cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta código inválido o expirado
-    S->>DB: Registra MFA_FALLIDO en bitácora
-    S-->>P: Rechaza acceso (401)
-    P-->>C: Reenvía rechazo cifrado
-    C-->>U: Muestra mensaje de rechazo en GUI-Autenticación
-```
+![[Diagramas/CU-01-EX-02.png]]
 
 ### CU-01 — EX-03: Error de Formato o de Conexión
-```mermaid
-sequenceDiagram
-    participant U as USUARIO
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-
-    U->>C: Ingresa datos inválidos o intenta conectar sin red en GUI-Autenticación
-    C->>C: Valida formato o intenta enviar petición a SECUREVAULT (proxy)
-    C-->>U: Detiene envío y muestra error en GUI-Autenticación
-```
+![[Diagramas/CU-01-EX-03.png]]
 
 ---
 
 ### CU-02 — Flujo Normal: Registrar Orden Financiera
-```mermaid
-sequenceDiagram
-    participant OP as OPERADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    OP->>C: Captura monto, beneficiario y descripción en GUI-Operador
-    OP->>C: Adjunta 1 a 5 documentos y presiona Firmar Proceso y Enviar Orden
-    C->>C: Valida campos y firma datos de la orden (SHA256withRSA)
-    C->>P: Envía CREAR_ORDEN cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token, rol OPERADOR, primitivas y firma del solicitante
-    S->>S: Cifra monto, beneficiario y descripción con AES
-    S->>DB: Inserta orden, documentos y CREAR_ORDEN en bitácora
-    DB-->>S: Confirma transacción
-    S-->>P: Confirma registro (200)
-    P-->>C: Reenvía confirmación cifrada
-    C-->>OP: Actualiza tabla de órdenes en GUI-Operador
-```
+![[Diagramas/CU-02-FN.png]]
 
 ### CU-02 — FA-01: Limpiar Documentos Adjuntos
-```mermaid
-sequenceDiagram
-    participant OP as OPERADOR
-    participant C as SECUREVAULT (cliente)
-
-    OP->>C: Presiona Limpiar Docs en GUI-Operador
-    C->>C: Vacía la lista de documentos adjuntos
-    C-->>OP: Permite seleccionar nuevos documentos
-```
+![[Diagramas/CU-02-FA-01.png]]
 
 ### CU-02 — EX-01: Datos o Documentos Inválidos
-```mermaid
-sequenceDiagram
-    participant OP as OPERADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    OP->>C: Captura datos o documentos fuera de regla en GUI-Operador
-    opt Petición enviada a SECUREVAULT (servidor)
-        C->>P: Envía CREAR_ORDEN cifrado
-        P->>S: Reenvía paquete autenticado con HMAC
-        S-->>P: Rechaza por primitivas de dominio (400)
-        P-->>C: Reenvía error
-    end
-    C-->>OP: Muestra mensaje de error en GUI-Operador
-```
+![[Diagramas/CU-02-EX-01.png]]
 
 ### CU-02 — EX-02: Firma Digital del Solicitante Inválida
-```mermaid
-sequenceDiagram
-    participant OP as OPERADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    OP->>C: Envía orden desde GUI-Operador
-    C->>P: Envía CREAR_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Verifica firma RSA y detecta invalidez
-    S->>DB: Registra FIRMA_INVALIDA en bitácora
-    S-->>P: Rechaza orden (403)
-    P-->>C: Reenvía rechazo
-    C-->>OP: Muestra mensaje de rechazo en GUI-Operador
-```
+![[Diagramas/CU-02-EX-02.png]]
 
 ### CU-02 — EX-03: Sesión Inválida, Expirada o Revocada
-```mermaid
-sequenceDiagram
-    participant OP as OPERADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    OP->>C: Envía orden desde GUI-Operador
-    C->>P: Envía CREAR_ORDEN cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta token inválido, expirado o revocado
-    S-->>P: Rechaza operación (401)
-    P-->>C: Reenvía rechazo
-    C-->>OP: Muestra error en GUI-Operador
-```
+![[Diagramas/CU-02-EX-03.png]]
 
 ---
 
 ### CU-03 — Flujo Normal: Consultar Órdenes
-```mermaid
-sequenceDiagram
-    participant U as OPERADOR / AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    U->>C: Abre GUI-Operador / GUI-Autorizador o presiona Actualizar
-    C->>P: Envía LISTAR_ORDENES cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token y rol
-    S->>DB: Consulta órdenes según rol
-    DB-->>S: Devuelve registros cifrados
-    S->>S: Descifra campos sensibles con AES
-    S-->>P: Retorna listado descifrado
-    P-->>C: Reenvía listado cifrado
-    C-->>U: Carga órdenes en la tabla de la pantalla actual
-```
+![[Diagramas/CU-03-FN.png]]
 
 ### CU-03 — FA-01: Visualizar Detalle de Orden en Tabla
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-
-    AU->>C: Selecciona una orden en la tabla de GUI-Autorizador
-    C->>C: Carga los campos de la orden seleccionada en Detalle de la Orden
-    C-->>AU: Muestra el detalle en tabla
-```
+![[Diagramas/CU-03-FA-01.png]]
 
 ### CU-03 — EX-01: Sesión Inválida, Expirada o Revocada
-```mermaid
-sequenceDiagram
-    participant U as OPERADOR / AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    U->>C: Solicita listado de órdenes
-    C->>P: Envía LISTAR_ORDENES cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta token inválido, expirado o revocado
-    S-->>P: Deniega consulta (401)
-    P-->>C: Reenvía rechazo
-    C-->>U: Muestra mensaje de error en pantalla
-```
+![[Diagramas/CU-03-EX-01.png]]
 
 ---
 
 ### CU-04 — Flujo Normal: Consultar Documentos
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AU->>C: Selecciona orden en tabla de GUI-Autorizador
-    C->>P: Envía OBTENER_DOCUMENTOS cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token y permisos del rol
-    S->>DB: Consulta documentos_orden
-    DB-->>S: Devuelve documentos
-    S-->>P: Envía documentos en Base64
-    P-->>C: Reenvía documentos cifrados
-    C-->>AU: Muestra archivos en Documentos de Respaldo
-    AU->>C: Selecciona archivo y presiona Abrir Documento Seleccionado
-    C->>C: Decodifica archivo, crea temporal y abre visor del sistema
-```
+![[Diagramas/CU-04-FN.png]]
 
 ### CU-04 — FA-01: Apertura de Escritorio No Soportada
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-
-    AU->>C: Presiona Abrir Documento Seleccionado en GUI-Autorizador
-    C->>C: Crea archivo temporal y detecta entorno sin soporte de escritorio
-    C-->>AU: Muestra en pantalla la ruta del archivo temporal guardado
-```
+![[Diagramas/CU-04-FA-01.png]]
 
 ### CU-04 — EX-01: Acceso No Autorizado u Orden Inexistente
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    AU->>C: Selecciona orden en GUI-Autorizador
-    C->>P: Envía OBTENER_DOCUMENTOS cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta orden inexistente o rol no autorizado
-    S-->>P: Rechaza petición (403 / 404)
-    P-->>C: Reenvía rechazo
-    C-->>AU: Muestra error en GUI-Autorizador
-```
+![[Diagramas/CU-04-EX-01.png]]
 
 ### CU-04 — EX-02: Sin Documento Seleccionado
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-
-    AU->>C: Presiona Abrir Documento Seleccionado sin elegir archivo en GUI-Autorizador
-    C-->>AU: Muestra aviso solicitando seleccionar un documento
-```
+![[Diagramas/CU-04-EX-02.png]]
 
 ---
 
 ### CU-05 — Flujo Normal: Aprobar Orden Financiera
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AU->>C: Selecciona orden pendiente y presiona Aprobar Orden (MFA + Firma) en GUI-Autorizador
-    C->>P: Envía SOLICITAR_MFA_AUTORIZACION cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Genera código MFA y lo envía al correo del AUTORIZADOR
-    S->>DB: Registra MFA_AUTORIZACION en bitácora
-    S-->>P: Confirma envío de código MFA
-    P-->>C: Reenvía confirmación
-    C-->>AU: Muestra diálogo modal con teclado virtual
-    AU->>C: Ingresa código MFA recibido por correo y confirma
-    C->>C: Valida MFA, firma decisión APROBADA y limpia char[] MFA
-    C->>P: Envía RESOLVER_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token, segregación, MFA, firma solicitante y firma autorizador
-    S->>DB: Actualiza orden a APROBADA y registra ORDEN_APROBADA
-    DB-->>S: Confirma transacción
-    S-->>P: Confirma resolución (200)
-    P-->>C: Reenvía confirmación
-    C-->>AU: Refresca tabla en GUI-Autorizador
-```
+![[Diagramas/CU-05-FN.png]]
 
 ### CU-05 — FA-01: Rechazar Orden Financiera
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AU->>C: Selecciona orden pendiente y presiona Rechazar Orden (Firma) en GUI-Autorizador
-    C->>P: Envía SOLICITAR_MFA_AUTORIZACION cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Genera código MFA y lo envía al correo del AUTORIZADOR
-    S->>DB: Registra MFA_AUTORIZACION en bitácora
-    S-->>P: Confirma envío de código MFA
-    P-->>C: Reenvía confirmación
-    C-->>AU: Muestra diálogo modal con teclado virtual
-    AU->>C: Ingresa código MFA recibido por correo y confirma
-    C->>C: Valida MFA, firma decisión RECHAZADA y limpia char[] MFA
-    C->>P: Envía RESOLVER_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token, segregación, MFA, firma solicitante y firma autorizador
-    S->>DB: Actualiza orden a RECHAZADA y registra ORDEN_RECHAZADA
-    DB-->>S: Confirma transacción
-    S-->>P: Confirma resolución (200)
-    P-->>C: Reenvía confirmación
-    C-->>AU: Refresca tabla en GUI-Autorizador
-```
+![[Diagramas/CU-05-FA-01.png]]
 
 ### CU-05 — FA-02: Cancelación del Diálogo MFA
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-
-    AU->>C: Cancela o cierra diálogo de teclado virtual en GUI-Autorizador
-    C-->>AU: Aborta la operación sin enviar cambios
-```
+![[Diagramas/CU-05-FA-02.png]]
 
 ### CU-05 — EX-01: Intento de Autoaprobación o Autorechazo
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AU->>C: Confirma resolución sobre una orden propia en GUI-Autorizador
-    C->>P: Envía RESOLVER_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta que el AUTORIZADOR coincide con el solicitante
-    S->>DB: Registra SEGREGACION_VIOLADA en bitácora
-    S-->>P: Rechaza petición (403)
-    P-->>C: Reenvía rechazo
-    C-->>AU: Muestra mensaje de rechazo en GUI-Autorizador
-```
+![[Diagramas/CU-05-EX-01.png]]
 
 ### CU-05 — EX-02: Orden Ya Resuelta o Inexistente
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    AU->>C: Confirma resolución en GUI-Autorizador
-    C->>P: Envía RESOLVER_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta orden inexistente o en estado distinto de PENDIENTE
-    S-->>P: Rechaza operación (404 / 409)
-    P-->>C: Reenvía error
-    C-->>AU: Muestra error en GUI-Autorizador
-```
+![[Diagramas/CU-05-EX-02.png]]
 
 ### CU-05 — EX-03: Código MFA Inválido o Expirado
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AU->>C: Ingresa código MFA incorrecto o expirado en GUI-Autorizador
-    C->>P: Envía RESOLVER_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta código MFA inválido o expirado
-    S->>DB: Registra MFA_AUTORIZACION_FALLIDO en bitácora
-    S-->>P: Rechaza resolución (401)
-    P-->>C: Reenvía rechazo
-    C-->>AU: Muestra error en GUI-Autorizador
-```
+![[Diagramas/CU-05-EX-03.png]]
 
 ### CU-05 — EX-04: Firma del Solicitante o del Autorizador Alterada
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AU->>C: Confirma resolución en GUI-Autorizador
-    C->>P: Envía RESOLVER_ORDEN cifrado
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta firma de solicitante o autorizador inválida
-    S->>DB: Registra FIRMA_SOLICITANTE_ALTERADA / FIRMA_AUTORIZADOR_INVALIDA
-    S-->>P: Rechaza operación (403) y conserva orden PENDIENTE
-    P-->>C: Reenvía alerta
-    C-->>AU: Muestra alerta de seguridad en GUI-Autorizador
-```
+![[Diagramas/CU-05-EX-04.png]]
 
 ### CU-05 — EX-05: Sesión Inválida, Expirada o Revocada
-```mermaid
-sequenceDiagram
-    participant AU as AUTORIZADOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    AU->>C: Solicita MFA o envía RESOLVER_ORDEN en GUI-Autorizador
-    C->>P: Envía petición cifrada con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Detecta token inválido, expirado o revocado
-    S-->>P: Deniega operación (401)
-    P-->>C: Reenvía error
-    C-->>AU: Muestra error en GUI-Autorizador
-```
+![[Diagramas/CU-05-EX-05.png]]
 
 ---
 
 ### CU-06 — Flujo Normal: Auditar Bitácora
-```mermaid
-sequenceDiagram
-    participant AD as AUDITOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    AD->>C: Abre GUI-Auditor o presiona Cargar Registros
-    C->>P: Envía AUDITAR_BITACORA cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token y rol AUDITOR
-    S->>DB: Consulta registros ordenados y guarda CONSULTA_BITACORA
-    DB-->>S: Devuelve registros
-    S-->>P: Entrega registros
-    P-->>C: Reenvía registros cifrados
-    C-->>AD: Muestra registros en tabla de GUI-Auditor
-    AD->>C: Presiona Validar en GUI-Auditor
-    loop Por cada registro cargado desde el primero
-        C->>C: Verifica enlace hash_anterior y recalcula SHA-256
-        C->>C: Marca fila visible como VÁLIDO
-    end
-    C-->>AD: Muestra resumen de totales en GUI-Auditor
-```
+![[Diagramas/CU-06-FN.png]]
 
 ### CU-06 — FA-01: Filtrar por Fecha y Limpiar Filtro
-```mermaid
-sequenceDiagram
-    participant AD as AUDITOR
-    participant C as SECUREVAULT (cliente)
-
-    AD->>C: Selecciona fecha en Filtrar por fecha de GUI-Auditor
-    C-->>AD: Muestra únicamente los registros de esa fecha
-    AD->>C: Presiona Limpiar Filtro
-    C-->>AD: Restablece la tabla con todos los registros cargados
-```
+![[Diagramas/CU-06-FA-01.png]]
 
 ### CU-06 — EX-01: Alteración / Tampering Detectada en Registro
-```mermaid
-sequenceDiagram
-    participant AD as AUDITOR
-    participant C as SECUREVAULT (cliente)
-
-    AD->>C: Presiona Validar en GUI-Auditor
-    loop Por cada registro cargado desde el primero
-        C->>C: Recalcula SHA-256 y verifica enlace hash_anterior
-        C->>C: Detecta discrepancia y marca fila como NO VÁLIDO (TAMPERING) sin detenerse
-    end
-    C-->>AD: Muestra filas marcadas y conteo de no válidos en GUI-Auditor
-```
+![[Diagramas/CU-06-EX-01.png]]
 
 ### CU-06 — EX-02: Sesión Inválida o Sin Registros Cargados
-```mermaid
-sequenceDiagram
-    participant AD as AUDITOR
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    alt Sesión inválida o rol no autorizado
-        AD->>C: Solicita cargar bitácora en GUI-Auditor
-        C->>P: Envía AUDITAR_BITACORA cifrado
-        P->>S: Reenvía paquete autenticado con HMAC
-        S-->>P: Rechaza consulta (401 / 403)
-        P-->>C: Reenvía error
-        C-->>AD: Muestra error en GUI-Auditor
-    else Sin registros cargados al presionar Validar
-        AD->>C: Presiona Validar con lista vacía en GUI-Auditor
-        C-->>AD: Muestra aviso sin ejecutar validación
-    end
-```
+![[Diagramas/CU-06-EX-02.png]]
 
 ---
 
 ### CU-07 — Flujo Normal: Cerrar Sesión
-```mermaid
-sequenceDiagram
-    participant U as USUARIO
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-    participant DB as SECUREVAULT (base de datos)
-
-    U->>C: Presiona Cerrar Sesión en GUI-Operador / GUI-Autorizador / GUI-Auditor
-    C->>P: Envía LOGOUT cifrado con token
-    P->>S: Reenvía paquete autenticado con HMAC
-    S->>S: Valida token
-    S->>DB: Registra hash del token en tokens_revocados y LOGOUT en bitácora
-    DB-->>S: Confirma registro
-    S-->>P: Confirma cierre (200)
-    P-->>C: Reenvía confirmación
-    C->>C: Limpia sesión local y redirige a GUI-Autenticación
-```
+![[Diagramas/CU-07-FN.png]]
 
 ### CU-07 — EX-01: Error de Comunicación o Token Ya Inválido
-```mermaid
-sequenceDiagram
-    participant U as USUARIO
-    participant C as SECUREVAULT (cliente)
-    participant P as SECUREVAULT (proxy)
-    participant S as SECUREVAULT (servidor)
-
-    U->>C: Presiona Cerrar Sesión
-    C->>P: Intenta enviar LOGOUT con token
-    P->>S: Reenvía (o falla conexión de red)
-    S-->>P: Rechaza (401) o sin respuesta
-    P-->>C: Error de comunicación o rechazo
-    C->>C: Registra aviso internamente sin interrumpir al USUARIO
-    C->>C: Limpia sesión local y redirige a GUI-Autenticación
-```
+![[Diagramas/CU-07-EX-01.png]]
