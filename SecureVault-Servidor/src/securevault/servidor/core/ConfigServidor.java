@@ -38,6 +38,18 @@ public class ConfigServidor {
         return Integer.parseInt(props.getProperty("servidor.puerto", "5006").trim());
     }
 
+    public String getDbUrl() {
+        return props.getProperty("db.url", "").trim();
+    }
+
+    public String getDbUsuario() {
+        return props.getProperty("db.usuario", "").trim();
+    }
+
+    public String getDbClave() {
+        return props.getProperty("db.clave", "").trim();
+    }
+
     public String getHostBind() {
         String env = System.getenv("SECUREVAULT_HOST_BIND");
         if (env != null && !env.trim().isEmpty()) {

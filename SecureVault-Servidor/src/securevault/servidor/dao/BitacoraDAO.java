@@ -68,14 +68,14 @@ public class BitacoraDAO {
              ResultSet resultados = statement.executeQuery()) {
             while (resultados.next()) {
                 RegistroBitacoraDTO registro = new RegistroBitacoraDTO();
-                registro.idRegistro = resultados.getLong("id_registro");
-                registro.fecha = resultados.getString("fecha_str");
+                registro.setIdRegistro(resultados.getLong("id_registro"));
+                registro.setFecha(resultados.getString("fecha_str"));
                 int uid = resultados.getInt("id_usuario");
-                registro.idUsuario = resultados.wasNull() ? null : uid;
-                registro.accion = resultados.getString("accion");
-                registro.detalle = resultados.getString("detalle");
-                registro.hashAnterior = resultados.getString("hash_anterior");
-                registro.hashRegistro = resultados.getString("hash_registro");
+                registro.setIdUsuario(resultados.wasNull() ? null : uid);
+                registro.setAccion(resultados.getString("accion"));
+                registro.setDetalle(resultados.getString("detalle"));
+                registro.setHashAnterior(resultados.getString("hash_anterior"));
+                registro.setHashRegistro(resultados.getString("hash_registro"));
                 lista.add(registro);
             }
         }

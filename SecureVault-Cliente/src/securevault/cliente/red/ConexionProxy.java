@@ -22,6 +22,7 @@ import securevault.cliente.seguridad.GestorLlaves;
 public class ConexionProxy {
 
     private static final int TIMEOUT_SOCKET_MS = 10000;
+    private static final int HTTP_BAD_GATEWAY = 502;
     private static final Gson GSON = new Gson();
     private final GestorLlaves gestorLlaves;
 
@@ -34,12 +35,12 @@ public class ConexionProxy {
         byte[] claveRespuestaAes = gestorLlaves.generarClaveAesEfimera();
         try {
             PeticionCliente peticion = new PeticionCliente(accion, token, payloadJson);
-            peticion.claveRespuestaAes = Base64.getEncoder().encodeToString(claveRespuestaAes);
+            peticion.setClaveRespuestaAes(Base64.getEncoder().encodeToString(claveRespuestaAes));
             SobreHibrido sobreEnvio = gestorLlaves.cifrarHibridoParaServidor(GSON.toJson(peticion));
 
             String lineaRespuesta = intercambiarConProxy(GSON.toJson(sobreEnvio));
             if (lineaRespuesta == null || lineaRespuesta.trim().isEmpty()) {
-                return crearError(502, "Sin respuesta del Proxy/Servidor.");
+                return crearError(HTTP_BAD_GATEWAY, "Sin respuesta del Proxy/Servidor.");
             }
             return interpretarRespuesta(lineaRespuesta, claveRespuestaAes);
         } finally {
@@ -69,27 +70,23 @@ public class ConexionProxy {
             throws GeneralSecurityException {
         try {
             SobreHibrido sobreRespuesta = GSON.fromJson(lineaRespuesta, SobreHibrido.class);
-            if (sobreRespuesta != null && sobreRespuesta.iv != null && sobreRespuesta.datosCifrados != null) {
+            if (sobreRespuesta != null && sobreRespuesta.getIv() != null && sobreRespuesta.getDatosCifrados() != null) {
                 String respuestaJson = gestorLlaves.descifrarRespuestaAes(sobreRespuesta, claveRespuestaAes);
                 RespuestaServidor respuesta = GSON.fromJson(respuestaJson, RespuestaServidor.class);
-                return respuesta != null ? respuesta : crearError(502, "Respuesta descifrada inválida.");
+                return respuesta != null ? respuesta : crearError(HTTP_BAD_GATEWAY, "Respuesta descifrada inválida.");
             }
 
             RespuestaServidor errorPrevio = GSON.fromJson(lineaRespuesta, RespuestaServidor.class);
-            if (errorPrevio != null && !errorPrevio.exito && errorPrevio.payloadJson == null) {
+            if (errorPrevio != null && !errorPrevio.isExito() && errorPrevio.getPayloadJson() == null) {
                 return errorPrevio;
             }
-            return crearError(502, "Respuesta rechazada: canal sin cifrado válido.");
+            return crearError(HTTP_BAD_GATEWAY, "Respuesta rechazada: canal sin cifrado válido.");
         } catch (JsonSyntaxException ex) {
-            return crearError(502, "Respuesta del servidor con formato JSON inválido.");
+            return crearError(HTTP_BAD_GATEWAY, "Respuesta del servidor con formato JSON inválido.");
         }
     }
 
     private RespuestaServidor crearError(int codigo, String mensaje) {
-        RespuestaServidor respuestaError = new RespuestaServidor();
-        respuestaError.exito = false;
-        respuestaError.codigo = codigo;
-        respuestaError.mensaje = mensaje;
-        return respuestaError;
+        return new RespuestaServidor(false, codigo, mensaje, null);
     }
 }

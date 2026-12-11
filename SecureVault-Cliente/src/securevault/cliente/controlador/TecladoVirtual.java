@@ -1,7 +1,3 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package securevault.cliente.controlador;
 
 import javafx.scene.layout.VBox;
@@ -20,10 +16,6 @@ import javafx.scene.control.Label;
 import javafx.scene.layout.GridPane;
 import javafx.stage.Window;
 
-/**
- *
- * @author totea
- */
 public class TecladoVirtual extends VBox {
     
     public static final int LONGITUD = 6;

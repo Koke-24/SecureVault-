@@ -14,15 +14,13 @@ import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.util.Iterator;
-import java.util.Map;
+import java.security.GeneralSecurityException;
 import java.util.Properties;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 import securevault.proxy.modelo.PaqueteProxy;
 import securevault.proxy.modelo.RespuestaServidor;
+import securevault.proxy.seguridad.ControladorTasa;
 import securevault.proxy.seguridad.HmacUtil;
 
 /**
@@ -34,6 +32,10 @@ public class ProxyMain {
 
     private static final String ARCHIVO_CONFIG = "proxy.properties";
     private static final int TIMEOUT_SOCKET_MS = 10000;
+    private static final int TAMANO_POOL_HILOS = 24;
+    private static final int HTTP_BAD_REQUEST = 400;
+    private static final int HTTP_PAYLOAD_TOO_LARGE = 413;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
     private static final Gson GSON = new Gson();
 
     private final int puertoProxy;
@@ -43,13 +45,7 @@ public class ProxyMain {
     private final String psk;
     private final int rateLimitPorSegundo;
     private final int maxBufferBytes;
-
-    private final Map<String, VentanaTasa> controlTasas = new ConcurrentHashMap<>();
-
-    private static final class VentanaTasa {
-        long segundoActual;
-        final AtomicInteger contador = new AtomicInteger(0);
-    }
+    private final ControladorTasa controladorTasa;
 
     public ProxyMain() throws IOException {
         Properties props = new Properties();
@@ -82,19 +78,19 @@ public class ProxyMain {
 
         this.rateLimitPorSegundo = Integer.parseInt(props.getProperty("proxy.rateLimitPorSegundo", "20").trim());
         this.maxBufferBytes = Integer.parseInt(props.getProperty("proxy.maxBufferBytes", "10485760").trim());
+        this.controladorTasa = new ControladorTasa(this.rateLimitPorSegundo);
     }
 
     public static void main(String[] args) {
         try {
             new ProxyMain().iniciar();
-        } catch (Exception ex) {
+        } catch (IOException | IllegalStateException | NumberFormatException ex) {
             System.err.println("[PROXY] Error fatal al iniciar: " + ex.getMessage());
-            ex.printStackTrace();
         }
     }
 
     public void iniciar() throws IOException {
-        ExecutorService pool = Executors.newFixedThreadPool(24);
+        ExecutorService pool = Executors.newFixedThreadPool(TAMANO_POOL_HILOS);
         System.out.println("====================================================");
         System.out.println("  SecureVault-Proxy | Proxy / Firewall");
         System.out.println("====================================================");
@@ -107,6 +103,8 @@ public class ProxyMain {
                 Socket socketCliente = serverSocket.accept();
                 pool.submit(() -> manejarCliente(socketCliente));
             }
+        } finally {
+            pool.shutdown();
         }
     }
 
@@ -116,9 +114,10 @@ public class ProxyMain {
              PrintWriter escritorCliente = new PrintWriter(
                      new OutputStreamWriter(cliente.getOutputStream(), StandardCharsets.UTF_8), true)) {
 
-            if (!permitirPorRateLimit(ipCliente)) {
+            if (!controladorTasa.permitir(ipCliente)) {
                 System.out.println("[PROXY] 429 RATE LIMIT excedido para IP: " + ipCliente);
-                escritorCliente.println(GSON.toJson(new RespuestaServidor(false, 429, "Demasiadas peticiones (Rate Limit)", null)));
+                escritorCliente.println(GSON.toJson(
+                        new RespuestaServidor(false, HTTP_TOO_MANY_REQUESTS, "Demasiadas peticiones (Rate Limit)", null)));
                 return;
             }
 
@@ -128,13 +127,13 @@ public class ProxyMain {
             }
 
             PaqueteProxy paquete = new PaqueteProxy(accessKeyId, sobreJson);
-            paquete.hmac = HmacUtil.generarHmacHex(paquete.obtenerCadenaFirma(), psk);
+            paquete.setHmac(HmacUtil.generarHmacHex(paquete.obtenerCadenaFirma(), psk));
 
             String respuesta = reenviarAlServidor(paquete);
             if (respuesta != null) {
                 escritorCliente.println(respuesta);
             }
-        } catch (Exception ex) {
+        } catch (IOException | GeneralSecurityException ex) {
             System.err.println("[PROXY] Error reenviando petición de " + ipCliente + ": " + ex.getMessage());
         }
     }
@@ -143,13 +142,14 @@ public class ProxyMain {
         try {
             String sobreJson = leerLineaConLimite(cliente.getInputStream(), maxBufferBytes);
             if (sobreJson == null || sobreJson.trim().isEmpty()) {
-                escritorCliente.println(GSON.toJson(new RespuestaServidor(false, 400, "Trama vacía", null)));
+                escritorCliente.println(GSON.toJson(new RespuestaServidor(false, HTTP_BAD_REQUEST, "Trama vacía", null)));
                 return null;
             }
             return sobreJson;
         } catch (BufferExcedidoException ex) {
             System.out.println("[PROXY] 413 BUFFER EXCEDIDO desde IP: " + ipCliente);
-            escritorCliente.println(GSON.toJson(new RespuestaServidor(false, 413, "Tamaño máximo de trama excedido", null)));
+            escritorCliente.println(GSON.toJson(
+                    new RespuestaServidor(false, HTTP_PAYLOAD_TOO_LARGE, "Tamaño máximo de trama excedido", null)));
             return null;
         }
     }
@@ -175,31 +175,6 @@ public class ProxyMain {
         Socket socketBackend = new Socket(servidorHost, servidorPuerto);
         socketBackend.setSoTimeout(TIMEOUT_SOCKET_MS);
         return socketBackend;
-    }
-
-    private boolean permitirPorRateLimit(String ipCliente) {
-        long segundo = System.currentTimeMillis() / 1000L;
-        if (controlTasas.size() > 500) {
-            limpiarTasasExpiradas(segundo);
-        }
-        VentanaTasa ventana = controlTasas.computeIfAbsent(ipCliente, clave -> new VentanaTasa());
-        synchronized (ventana) {
-            if (ventana.segundoActual != segundo) {
-                ventana.segundoActual = segundo;
-                ventana.contador.set(0);
-            }
-            return ventana.contador.incrementAndGet() <= rateLimitPorSegundo;
-        }
-    }
-
-    private void limpiarTasasExpiradas(long segundoActual) {
-        Iterator<Map.Entry<String, VentanaTasa>> iterador = controlTasas.entrySet().iterator();
-        while (iterador.hasNext()) {
-            VentanaTasa ventana = iterador.next().getValue();
-            if (segundoActual - ventana.segundoActual > 5) {
-                iterador.remove();
-            }
-        }
     }
 
     private String leerLineaConLimite(InputStream flujoEntrada, int maxBytes) throws IOException, BufferExcedidoException {

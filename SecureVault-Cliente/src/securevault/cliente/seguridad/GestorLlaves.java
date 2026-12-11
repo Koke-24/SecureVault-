@@ -1,6 +1,5 @@
 package securevault.cliente.seguridad;
 
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -14,7 +13,6 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Properties;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -28,35 +26,26 @@ import securevault.cliente.modelo.SobreHibrido;
  */
 public class GestorLlaves {
 
-    private static final String ARCHIVO_CONFIG = "cliente.properties";
-    private final Properties props = new Properties();
+    private final ConfigCliente config;
 
     public GestorLlaves() throws IOException {
-        java.io.File externo = new java.io.File(ARCHIVO_CONFIG);
-        if (externo.exists()) {
-            try (FileInputStream in = new FileInputStream(externo)) {
-                props.load(in);
-            }
-        } else {
-            try (java.io.InputStream in = GestorLlaves.class.getResourceAsStream(ARCHIVO_CONFIG)) {
-                if (in == null) {
-                    throw new IOException("No se encontró " + ARCHIVO_CONFIG);
-                }
-                props.load(in);
-            }
-        }
+        this(new ConfigCliente());
+    }
+
+    public GestorLlaves(ConfigCliente config) {
+        this.config = config;
     }
 
     public String getProxyHost() {
-        return props.getProperty("proxy.host", "127.0.0.1").trim();
+        return config.getProxyHost();
     }
 
     public int getProxyPuerto() {
-        return Integer.parseInt(props.getProperty("proxy.puerto", "5005").trim());
+        return config.getProxyPuerto();
     }
 
     public PublicKey getLlavePublicaServidor() throws GeneralSecurityException {
-        byte[] bytes = Base64.getDecoder().decode(props.getProperty("servidor.rsa.publica").trim());
+        byte[] bytes = Base64.getDecoder().decode(config.getLlavePublicaServidorBase64());
         try {
             return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(bytes));
         } finally {
@@ -65,12 +54,7 @@ public class GestorLlaves {
     }
 
     public String firmarConLlaveUsuario(String usuario, String datos) throws GeneralSecurityException {
-        String propKey = "usuario." + usuario + ".rsa.privada";
-        String b64 = props.getProperty(propKey);
-        if (b64 == null || b64.trim().isEmpty()) {
-            throw new IllegalStateException("No se encontró la llave privada local para " + usuario + " en " + ARCHIVO_CONFIG);
-        }
-        byte[] keyBytes = Base64.getDecoder().decode(b64.trim());
+        byte[] keyBytes = Base64.getDecoder().decode(config.getLlavePrivadaUsuarioBase64(usuario));
         try {
             PrivateKey priv = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
             Signature sig = Signature.getInstance("SHA256withRSA");
@@ -116,8 +100,8 @@ public class GestorLlaves {
     }
 
     public String descifrarRespuestaAes(SobreHibrido sobre, byte[] aesBytes) throws GeneralSecurityException {
-        byte[] iv = Base64.getDecoder().decode(sobre.iv);
-        byte[] datos = Base64.getDecoder().decode(sobre.datosCifrados);
+        byte[] iv = Base64.getDecoder().decode(sobre.getIv());
+        byte[] datos = Base64.getDecoder().decode(sobre.getDatosCifrados());
         try {
             Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesBytes, "AES"), new IvParameterSpec(iv));

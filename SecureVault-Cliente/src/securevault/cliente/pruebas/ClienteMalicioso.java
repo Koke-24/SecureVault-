@@ -1,5 +1,7 @@
 package securevault.cliente.pruebas;
 
+import java.io.IOException;
+import java.security.GeneralSecurityException;
 import javafx.application.Application;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
@@ -16,52 +18,51 @@ import securevault.cliente.seguridad.Validador;
 
 public class ClienteMalicioso extends Application {
 
+    private static final int ANCHO_VENTANA = 540;
+    private static final int ALTO_VENTANA = 340;
+    private static final int FILAS_TEXTAREA = 4;
+    private static final int ESPACIADO_PX = 10;
+    private static final int PADDING_PX = 16;
+
     @Override
     public void start(Stage stage) {
-        Label lbl1 = new Label("Ingresa el token JWT capturado (o modificado):");
+        Label lbToken = new Label("Ingresa el token JWT capturado (o modificado):");
         TextArea taToken = new TextArea();
         taToken.setPromptText("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...");
         taToken.setWrapText(true);
-        taToken.setPrefRowCount(4);
+        taToken.setPrefRowCount(FILAS_TEXTAREA);
 
         Button btnAlterarBit = new Button("Alterar 1 carácter en Payload");
         Button btnEnviar = new Button("Enviar Token al Servidor");
         btnEnviar.setDefaultButton(true);
 
-        Label lbl2 = new Label("Respuesta del Servidor:");
+        Label lbRespuesta = new Label("Respuesta del Servidor:");
         TextArea taRespuesta = new TextArea();
         taRespuesta.setEditable(false);
         taRespuesta.setWrapText(true);
-        taRespuesta.setPrefRowCount(4);
+        taRespuesta.setPrefRowCount(FILAS_TEXTAREA);
 
-        ConexionProxy conexionProxyTmp = null;
-        try {
-            GestorLlaves gestorLlaves = new GestorLlaves();
-            conexionProxyTmp = new ConexionProxy(gestorLlaves);
-        } catch (Exception ex) {
-            taRespuesta.setText("Error inicializando cliente.properties: " + ex.getMessage());
-        }
-        final ConexionProxy conexionProxy = conexionProxyTmp;
+        final ConexionProxy conexionProxy = inicializarConexion(taRespuesta);
 
-        btnAlterarBit.setOnAction(e -> {
-            String t = taToken.getText() == null ? "" : taToken.getText().trim();
-            if (t.isEmpty()) {
+        btnAlterarBit.setOnAction(event -> {
+            String tokenTexto = taToken.getText() == null ? "" : taToken.getText().trim();
+            if (tokenTexto.isEmpty()) {
                 taRespuesta.setText("Ingresa un token JWT primero para poder alterarlo.");
                 return;
             }
-            String[] partes = t.split("\\.");
+            String[] partes = tokenTexto.split("\\.");
             if (partes.length == 3 && !partes[1].isEmpty()) {
-                char[] p = partes[1].toCharArray();
-                int idx = p.length / 2;
-                p[idx] = (p[idx] == 'A') ? 'B' : 'A';
-                taToken.setText(partes[0] + "." + new String(p) + "." + partes[2]);
+                char[] payloadChars = partes[1].toCharArray();
+                int idx = payloadChars.length / 2;
+                payloadChars[idx] = (payloadChars[idx] == 'A') ? 'B' : 'A';
+                taToken.setText(partes[0] + "." + new String(payloadChars) + "." + partes[2]);
                 taRespuesta.setText("Se alteró 1 carácter en el payload del token.");
             } else {
                 taRespuesta.setText("El texto no tiene formato JWT de 3 partes (Header.Payload.Signature).");
             }
         });
 
-        btnEnviar.setOnAction(e -> {
+        btnEnviar.setOnAction(event -> {
             if (conexionProxy == null) {
                 taRespuesta.setText("No hay conexión configurada (revise cliente.properties).");
                 return;
@@ -74,23 +75,32 @@ public class ClienteMalicioso extends Application {
             try {
                 String token = Validador.validarTokenFormato(raw);
                 RespuestaServidor resp = conexionProxy.enviarPeticion("LISTAR_ORDENES", token, "{}");
-                taRespuesta.setText("Código: " + resp.codigo + "\nÉxito: " + resp.exito + "\nMensaje: " + resp.mensaje);
+                taRespuesta.setText("Código: " + resp.getCodigo() + "\nÉxito: " + resp.isExito() + "\nMensaje: " + resp.getMensaje());
             } catch (IllegalArgumentException ex) {
                 taRespuesta.setText(ex.getMessage());
-            } catch (Exception ex) {
+            } catch (IOException | GeneralSecurityException ex) {
                 taRespuesta.setText("Error de comunicación: " + ex.getMessage());
             }
         });
 
-        HBox botones = new HBox(10, btnAlterarBit, btnEnviar);
-        VBox root = new VBox(10, lbl1, taToken, botones, lbl2, taRespuesta);
-        root.setPadding(new Insets(16));
+        HBox hbBotones = new HBox(ESPACIADO_PX, btnAlterarBit, btnEnviar);
+        VBox vbRoot = new VBox(ESPACIADO_PX, lbToken, taToken, hbBotones, lbRespuesta, taRespuesta);
+        vbRoot.setPadding(new Insets(PADDING_PX));
 
         stage.setTitle("SecureVault - Prueba 3 (Integridad de Token)");
         stage.setResizable(false);
-        stage.setScene(new Scene(root, 540, 340));
+        stage.setScene(new Scene(vbRoot, ANCHO_VENTANA, ALTO_VENTANA));
         stage.centerOnScreen();
         stage.show();
+    }
+
+    private ConexionProxy inicializarConexion(TextArea taRespuesta) {
+        try {
+            return new ConexionProxy(new GestorLlaves());
+        } catch (IOException ex) {
+            taRespuesta.setText("Error inicializando cliente.properties: " + ex.getMessage());
+            return null;
+        }
     }
 
     public static void main(String[] args) {

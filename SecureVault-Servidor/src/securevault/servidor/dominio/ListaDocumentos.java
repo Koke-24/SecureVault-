@@ -34,15 +34,15 @@ public final class ListaDocumentos {
     }
 
     private void validarDocumento(DocumentoDTO documento) {
-        if (documento == null || documento.nombreArchivo == null || documento.nombreArchivo.trim().isEmpty()) {
+        if (documento == null || documento.getNombreArchivo() == null || documento.getNombreArchivo().trim().isEmpty()) {
             throw new IllegalArgumentException("Nombre de documento inválido.");
         }
-        String nombreLimpio = documento.nombreArchivo.trim();
+        String nombreLimpio = documento.getNombreArchivo().trim();
         if (nombreLimpio.length() > 120 || nombreLimpio.contains("..")
                 || nombreLimpio.contains("/") || nombreLimpio.contains("\\")) {
             throw new IllegalArgumentException("Nombre de documento con ruta o longitud no permitida.");
         }
-        if (documento.contenidoBase64 == null || documento.contenidoBase64.trim().isEmpty()) {
+        if (documento.getContenidoBase64() == null || documento.getContenidoBase64().trim().isEmpty()) {
             throw new IllegalArgumentException("El documento " + nombreLimpio + " está vacío.");
         }
 
@@ -51,7 +51,7 @@ public final class ListaDocumentos {
             throw new IllegalArgumentException("Extensión no permitida en " + nombreLimpio + ". Use PDF, JPG o PNG.");
         }
 
-        byte[] contenido = Base64.getDecoder().decode(documento.contenidoBase64);
+        byte[] contenido = Base64.getDecoder().decode(documento.getContenidoBase64());
         if (contenido.length == 0 || contenido.length > MAX_BYTES_ARCHIVO) {
             throw new IllegalArgumentException("El documento " + nombreLimpio + " excede el tamaño máximo de 2 MB.");
         }
@@ -59,8 +59,8 @@ public final class ListaDocumentos {
             throw new IllegalArgumentException(
                     "El contenido de " + nombreLimpio + " no corresponde al formato " + extension.toUpperCase() + ".");
         }
-        documento.nombreArchivo = nombreLimpio;
-        documento.tipoArchivo = extension;
+        documento.setNombreArchivo(nombreLimpio);
+        documento.setTipoArchivo(extension);
     }
 
     private boolean coincideFirmaBinaria(byte[] bytes, String extension) {

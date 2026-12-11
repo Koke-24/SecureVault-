@@ -1,26 +1,15 @@
 package securevault.cliente;
 
+import java.io.IOException;
 import javafx.application.Application;
-import javafx.fxml.FXMLLoader;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.stage.Stage;
+import securevault.cliente.controlador.NavegacionUI;
 
-/**
- * Punto de entrada del Cliente Visual JavaFX (SecureVault-Cliente).
- */
 public class SecureVaultCliente extends Application {
 
     @Override
-    public void start(Stage stage) throws Exception {
-        Parent root = FXMLLoader.load(getClass().getResource("vista/FXMLInicioSesion.fxml"));
-        Scene scene = new Scene(root);
-        stage.setScene(scene);
-        stage.setTitle("SecureVault - Autenticación");
-        stage.setResizable(false);
-        stage.sizeToScene();
-        stage.centerOnScreen();
-        stage.show();
+    public void start(Stage stage) throws IOException {
+        NavegacionUI.mostrarInicioSesion(stage);
     }
 
     public static void main(String[] args) {

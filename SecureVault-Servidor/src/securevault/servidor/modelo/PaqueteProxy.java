@@ -1,23 +1,36 @@
 package securevault.servidor.modelo;
 
 public class PaqueteProxy {
-    public String accessKeyId;
-    public String sobreJson;
-    public long timestamp;
-    public String nonce;
-    public String hmac;
+
+    private String accessKeyId;
+    private String sobreJson;
+    private String hmac;
+    private long timestamp;
+    private String nonce;
 
     public PaqueteProxy() {}
 
-    public PaqueteProxy(String accessKeyId, String sobreJson, long timestamp, String nonce, String hmac) {
-        this.accessKeyId = accessKeyId;
-        this.sobreJson = sobreJson;
-        this.timestamp = timestamp;
-        this.nonce = nonce;
-        this.hmac = hmac;
+    public String getAccessKeyId() {
+        return accessKeyId;
+    }
+
+    public String getSobreJson() {
+        return sobreJson;
+    }
+
+    public String getHmac() {
+        return hmac;
+    }
+
+    public long getTimestamp() {
+        return timestamp;
+    }
+
+    public String getNonce() {
+        return nonce;
     }
 
     public String obtenerCadenaFirma() {
-        return timestamp + "|" + nonce + "|" + sobreJson;
+        return accessKeyId + "|" + timestamp + "|" + nonce + "|" + sobreJson;
     }
 }

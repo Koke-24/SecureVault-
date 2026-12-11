@@ -1,15 +1,15 @@
 package securevault.cliente.controlador;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.io.IOException;
 import java.net.URL;
+import java.security.GeneralSecurityException;
 import java.util.ResourceBundle;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
-import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -49,8 +49,8 @@ public class FXMLInicioSesionController implements Initializable {
             this.conexionProxy = new ConexionProxy(gestorLlaves);
             this.sesion = new SesionActual();
             mostrarVistaCredenciales(true);
-        } catch (Exception e) {
-            lbEstado.setText("Error cargando cliente.properties: " + e.getMessage());
+        } catch (IOException ex) {
+            lbEstado.setText("Error cargando cliente.properties: " + ex.getMessage());
         }
     }
 
@@ -67,8 +67,8 @@ public class FXMLInicioSesionController implements Initializable {
             payload.addProperty("password", new String(passChars));
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("LOGIN", null, payload.toString());
-            lbEstado.setText(resp.mensaje);
-            if (resp.exito) {
+            lbEstado.setText(resp.getMensaje());
+            if (resp.isExito()) {
                 this.usuarioPendiente = usuario;
                 lbMfaInfo.setText("Código MFA generado en el servidor para " + usuario + ":");
                 mostrarVistaCredenciales(false);
@@ -76,7 +76,7 @@ public class FXMLInicioSesionController implements Initializable {
             }
         } catch (IllegalArgumentException ex) {
             lbEstado.setText(ex.getMessage());
-        } catch (Exception ex) {
+        } catch (IOException | GeneralSecurityException ex) {
             lbEstado.setText("Error de conexión: " + ex.getMessage());
         } finally {
             GestorLlaves.limpiar(passChars);
@@ -93,21 +93,26 @@ public class FXMLInicioSesionController implements Initializable {
             payload.addProperty("codigo", codigo);
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("VERIFICAR_MFA", null, payload.toString());
-            if (!resp.exito) {
-                lbEstado.setText(resp.mensaje);
+            if (!resp.isExito()) {
+                lbEstado.setText(resp.getMensaje());
                 return;
             }
-            JsonObject data = JsonParser.parseString(resp.payloadJson).getAsJsonObject();
-            sesion.token = data.get("token").getAsString();
+            JsonObject data = JsonParser.parseString(resp.getPayloadJson()).getAsJsonObject();
+            sesion.setToken(data.get("token").getAsString());
             if (Boolean.getBoolean("securevault.debug")) {
-                System.out.println("[CLIENTE] Token JWT de sesión (debug): " + sesion.token);
+                System.out.println("[CLIENTE] Token JWT de sesión (debug): " + sesion.getToken());
             }
-            sesion.idUsuario = data.get("idUsuario").getAsInt();
-            sesion.usuario = data.get("usuario").getAsString();
-            sesion.rol = data.get("rol").getAsString();
+            sesion.setIdUsuario(data.get("idUsuario").getAsInt());
+            sesion.setUsuario(data.get("usuario").getAsString());
+            sesion.setRol(data.get("rol").getAsString());
 
-            abrirPanelPorRol();
-        } catch (Exception ex) {
+            Stage stage = (Stage) lbEstado.getScene().getWindow();
+            if (!NavegacionUI.abrirPanelPorRol(stage, gestorLlaves, conexionProxy, sesion)) {
+                lbEstado.setText("Rol desconocido: " + sesion.getRol());
+            }
+        } catch (IllegalArgumentException ex) {
+            lbEstado.setText(ex.getMessage());
+        } catch (IOException | GeneralSecurityException | JsonParseException ex) {
             lbEstado.setText("Error verificando MFA: " + ex.getMessage());
         } finally {
             GestorLlaves.limpiar(codigoChars);
@@ -122,39 +127,5 @@ public class FXMLInicioSesionController implements Initializable {
         vbCodigo.setManaged(!mostrar);
         btnIngresar.setDefaultButton(mostrar);
         btnVerificarMfa.setDefaultButton(!mostrar);
-    }
-
-    private void abrirPanelPorRol() throws Exception {
-        Stage stage = (Stage) lbEstado.getScene().getWindow();
-        FXMLLoader loader;
-        Parent root;
-        switch (sesion.rol) {
-            case "OPERADOR":
-                loader = new FXMLLoader(getClass().getResource("/securevault/cliente/vista/FXMLOperador.fxml"));
-                root = loader.load();
-                ((FXMLOperadorController) loader.getController()).inicializar(stage, gestorLlaves, conexionProxy, sesion);
-                stage.setTitle("SecureVault - Operador (" + sesion.usuario + ")");
-                break;
-            case "AUTORIZADOR":
-                loader = new FXMLLoader(getClass().getResource("/securevault/cliente/vista/FXMLAutorizador.fxml"));
-                root = loader.load();
-                ((FXMLAutorizadorController) loader.getController()).inicializar(stage, gestorLlaves, conexionProxy, sesion);
-                stage.setTitle("SecureVault - Autorizador (" + sesion.usuario + ")");
-                break;
-            case "AUDITOR":
-                loader = new FXMLLoader(getClass().getResource("/securevault/cliente/vista/FXMLAuditor.fxml"));
-                root = loader.load();
-                ((FXMLAuditorController) loader.getController()).inicializar(stage, gestorLlaves, conexionProxy, sesion);
-                stage.setTitle("SecureVault - Auditor (" + sesion.usuario + ")");
-                break;
-            default:
-                lbEstado.setText("Rol desconocido: " + sesion.rol);
-                return;
-        }
-        stage.setResizable(false);
-        stage.setScene(new Scene(root));
-        stage.sizeToScene();
-        stage.centerOnScreen();
-        stage.show();
     }
 }

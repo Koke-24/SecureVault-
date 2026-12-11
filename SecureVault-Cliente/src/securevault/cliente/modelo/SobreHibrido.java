@@ -1,9 +1,10 @@
 package securevault.cliente.modelo;
 
 public class SobreHibrido {
-    public String llaveAesCifrada;
-    public String iv;
-    public String datosCifrados;
+
+    private String llaveAesCifrada;
+    private String iv;
+    private String datosCifrados;
 
     public SobreHibrido() {}
 
@@ -11,5 +12,17 @@ public class SobreHibrido {
         this.llaveAesCifrada = llaveAesCifrada;
         this.iv = iv;
         this.datosCifrados = datosCifrados;
+    }
+
+    public String getLlaveAesCifrada() {
+        return llaveAesCifrada;
+    }
+
+    public String getIv() {
+        return iv;
+    }
+
+    public String getDatosCifrados() {
+        return datosCifrados;
     }
 }

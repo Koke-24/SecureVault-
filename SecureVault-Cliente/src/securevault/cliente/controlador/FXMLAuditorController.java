@@ -1,7 +1,9 @@
 package securevault.cliente.controlador;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
+import java.io.IOException;
 import java.net.URL;
 import java.security.GeneralSecurityException;
 import java.time.LocalDate;
@@ -54,7 +56,7 @@ public class FXMLAuditorController implements Initializable {
         this.gestorLlaves = gestorLlaves;
         this.conexionProxy = conexionProxy;
         this.sesion = sesion;
-        lbHeader.setText("AUDITOR: " + sesion.usuario + " | Verificación de Integridad (Tampering)");
+        lbHeader.setText("AUDITOR: " + sesion.getUsuario() + " | Verificación de Integridad (Tampering)");
         cargarBitacora();
     }
 
@@ -86,7 +88,7 @@ public class FXMLAuditorController implements Initializable {
         int validosVisibles = 0;
         int invalidosVisibles = 0;
         for (RegistroBitacoraDTO registro : visibles) {
-            if ("VÁLIDO".equals(registro.estadoValidacion)) {
+            if ("VÁLIDO".equals(registro.getEstadoValidacion())) {
                 validosVisibles++;
             } else {
                 invalidosVisibles++;
@@ -103,27 +105,28 @@ public class FXMLAuditorController implements Initializable {
             RegistroBitacoraDTO registro = todosLosRegistros.get(indice);
             boolean cadenaValida;
             if (indice == 0) {
-                cadenaValida = registro.idRegistro == 1 && HASH_GENESIS.equals(registro.hashAnterior);
+                cadenaValida = registro.getIdRegistro() == 1 && HASH_GENESIS.equals(registro.getHashAnterior());
             } else {
                 RegistroBitacoraDTO anterior = todosLosRegistros.get(indice - 1);
-                cadenaValida = anterior.idRegistro + 1 == registro.idRegistro
-                        && anterior.hashRegistro != null
-                        && anterior.hashRegistro.equals(registro.hashAnterior);
+                cadenaValida = anterior.getIdRegistro() + 1 == registro.getIdRegistro()
+                        && anterior.getHashRegistro() != null
+                        && anterior.getHashRegistro().equals(registro.getHashAnterior());
             }
 
             boolean hashValido = verificarHashRegistro(registro);
-            registro.estadoValidacion = (cadenaValida && hashValido) ? "VÁLIDO" : "NO VÁLIDO (TAMPERING)";
+            registro.setEstadoValidacion((cadenaValida && hashValido) ? "VÁLIDO" : "NO VÁLIDO (TAMPERING)");
         }
     }
 
     private boolean verificarHashRegistro(RegistroBitacoraDTO registro) {
         try {
-            String usuarioTexto = (registro.idUsuario == null) ? "0" : String.valueOf(registro.idUsuario);
-            String datos = registro.hashAnterior + "|" + registro.fecha + "|" + usuarioTexto
-                    + "|" + registro.accion + "|" + registro.detalle;
+            String usuarioTexto = (registro.getIdUsuario() == null) ? "0" : String.valueOf(registro.getIdUsuario());
+            String datos = registro.getHashAnterior() + "|" + registro.getFecha() + "|" + usuarioTexto
+                    + "|" + registro.getAccion() + "|" + registro.getDetalle();
             String calculado = GestorLlaves.sha256Hex(datos);
-            return calculado.equals(registro.hashRegistro);
+            return calculado.equals(registro.getHashRegistro());
         } catch (GeneralSecurityException ex) {
+            System.err.println("[AUDITOR] Error verificando hash SHA-256: " + ex.getMessage());
             return false;
         }
     }
@@ -135,23 +138,23 @@ public class FXMLAuditorController implements Initializable {
 
     private void configurarTabla() {
         TableColumn<RegistroBitacoraDTO, Number> cId = new TableColumn<>("ID");
-        cId.setCellValueFactory(d -> new javafx.beans.property.SimpleLongProperty(d.getValue().idRegistro));
+        cId.setCellValueFactory(d -> new javafx.beans.property.SimpleLongProperty(d.getValue().getIdRegistro()));
         cId.setMaxWidth(60);
 
         TableColumn<RegistroBitacoraDTO, String> cFecha = new TableColumn<>("Fecha");
-        cFecha.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().fecha));
+        cFecha.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getFecha()));
 
         TableColumn<RegistroBitacoraDTO, String> cAccion = new TableColumn<>("Acción");
-        cAccion.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().accion));
+        cAccion.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getAccion()));
 
         TableColumn<RegistroBitacoraDTO, String> cDetalle = new TableColumn<>("Detalle");
-        cDetalle.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().detalle));
+        cDetalle.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getDetalle()));
 
         TableColumn<RegistroBitacoraDTO, String> cHash = new TableColumn<>("Hash Registro");
-        cHash.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().hashRegistro));
+        cHash.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getHashRegistro()));
 
         TableColumn<RegistroBitacoraDTO, String> cEstado = new TableColumn<>("Resultado Validación");
-        cEstado.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().estadoValidacion));
+        cEstado.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getEstadoValidacion()));
         cEstado.setCellFactory(col -> new TableCell<RegistroBitacoraDTO, String>() {
             @Override
             protected void updateItem(String item, boolean empty) {
@@ -178,15 +181,15 @@ public class FXMLAuditorController implements Initializable {
 
     private void cargarBitacora() {
         try {
-            RespuestaServidor resp = conexionProxy.enviarPeticion("AUDITAR_BITACORA", sesion.token, "{}");
-            if (resp.exito) {
-                todosLosRegistros = GSON.fromJson(resp.payloadJson, new TypeToken<List<RegistroBitacoraDTO>>(){}.getType());
+            RespuestaServidor resp = conexionProxy.enviarPeticion("AUDITAR_BITACORA", sesion.getToken(), "{}");
+            if (resp.isExito()) {
+                todosLosRegistros = GSON.fromJson(resp.getPayloadJson(), new TypeToken<List<RegistroBitacoraDTO>>(){}.getType());
                 aplicarFiltro();
                 lbResultado.setText("Se cargaron " + todosLosRegistros.size() + " registros. Presione 'Validar' para verificar cada elemento.");
             } else {
-                lbResultado.setText(resp.mensaje);
+                lbResultado.setText(resp.getMensaje());
             }
-        } catch (Exception ex) {
+        } catch (IOException | GeneralSecurityException | JsonParseException ex) {
             lbResultado.setText("Error cargando bitácora: " + ex.getMessage());
         }
     }
@@ -200,7 +203,7 @@ public class FXMLAuditorController implements Initializable {
         String prefijo = fechaSel.toString();
         List<RegistroBitacoraDTO> filtrados = new ArrayList<>();
         for (RegistroBitacoraDTO r : todosLosRegistros) {
-            if (r.fecha != null && r.fecha.startsWith(prefijo)) {
+            if (r.getFecha() != null && r.getFecha().startsWith(prefijo)) {
                 filtrados.add(r);
             }
         }

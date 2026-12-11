@@ -17,7 +17,7 @@ public final class MontoPositivo {
         BigDecimal parsed;
         try {
             parsed = new BigDecimal(raw.trim());
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("El monto debe ser numérico.");
         }
         if (parsed.compareTo(BigDecimal.ZERO) <= 0) {

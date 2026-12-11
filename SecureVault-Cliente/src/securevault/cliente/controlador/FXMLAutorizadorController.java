@@ -2,12 +2,11 @@ package securevault.cliente.controlador;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
-import java.awt.Desktop;
-import java.io.File;
+import java.io.IOException;
 import java.net.URL;
-import java.nio.file.Files;
-import java.util.Base64;
+import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.ResourceBundle;
 import javafx.collections.FXCollections;
@@ -35,6 +34,7 @@ import securevault.cliente.seguridad.Validador;
  */
 public class FXMLAutorizadorController implements Initializable {
 
+    private static final int HTTP_FORBIDDEN = 403;
     private static final Gson GSON = new Gson();
 
     @FXML private Label lbHeader;
@@ -44,12 +44,20 @@ public class FXMLAutorizadorController implements Initializable {
     @FXML private Label lbEstado;
 
     public static final class DetalleCampo {
-        public final String campo;
-        public final String valor;
+        private final String campo;
+        private final String valor;
 
         public DetalleCampo(String campo, String valor) {
             this.campo = campo;
             this.valor = valor;
+        }
+
+        public String getCampo() {
+            return campo;
+        }
+
+        public String getValor() {
+            return valor;
         }
     }
 
@@ -69,18 +77,18 @@ public class FXMLAutorizadorController implements Initializable {
                 return;
             }
             tvDetalle.setItems(FXCollections.observableArrayList(
-                    new DetalleCampo("ID Orden", String.valueOf(sel.idOrden)),
-                    new DetalleCampo("Estado", sel.estado),
-                    new DetalleCampo("Solicitante", sel.nombreSolicitante),
-                    new DetalleCampo("Monto", "$" + sel.monto),
-                    new DetalleCampo("Beneficiario", sel.beneficiario),
-                    new DetalleCampo("Descripción", sel.descripcion),
-                    new DetalleCampo("Fecha Creación", sel.fechaCreacion),
-                    new DetalleCampo("Autorizador", sel.nombreAutorizador != null ? sel.nombreAutorizador : "-"),
-                    new DetalleCampo("Fecha Resolución", sel.fechaResolucion != null ? sel.fechaResolucion : "-"),
-                    new DetalleCampo("Firma Solicitante", sel.firmaSolicitante)
+                    new DetalleCampo("ID Orden", String.valueOf(sel.getIdOrden())),
+                    new DetalleCampo("Estado", sel.getEstado()),
+                    new DetalleCampo("Solicitante", sel.getNombreSolicitante()),
+                    new DetalleCampo("Monto", "$" + sel.getMonto()),
+                    new DetalleCampo("Beneficiario", sel.getBeneficiario()),
+                    new DetalleCampo("Descripción", sel.getDescripcion()),
+                    new DetalleCampo("Fecha Creación", sel.getFechaCreacion()),
+                    new DetalleCampo("Autorizador", sel.getNombreAutorizador() != null ? sel.getNombreAutorizador() : "-"),
+                    new DetalleCampo("Fecha Resolución", sel.getFechaResolucion() != null ? sel.getFechaResolucion() : "-"),
+                    new DetalleCampo("Firma Solicitante", sel.getFirmaSolicitante())
             ));
-            cargarDocumentos(sel.idOrden);
+            cargarDocumentos(sel.getIdOrden());
         });
     }
 
@@ -89,7 +97,7 @@ public class FXMLAutorizadorController implements Initializable {
         this.gestorLlaves = gestorLlaves;
         this.conexionProxy = conexionProxy;
         this.sesion = sesion;
-        lbHeader.setText("AUTORIZADOR: " + sesion.usuario + " | Evaluación y No Repudio");
+        lbHeader.setText("AUTORIZADOR: " + sesion.getUsuario() + " | Evaluación y No Repudio");
         cargarOrdenes();
     }
 
@@ -102,17 +110,11 @@ public class FXMLAutorizadorController implements Initializable {
         }
         DocumentoDTO doc = docsActuales.get(idx);
         try {
-            byte[] bytes = Base64.getDecoder().decode(doc.contenidoBase64);
-            String nombreBase = new File(doc.nombreArchivo).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
-            File temp = File.createTempFile("sv_doc_" + doc.idDocumento + "_", "_" + nombreBase);
-            temp.deleteOnExit();
-            Files.write(temp.toPath(), bytes);
-            if (Desktop.isDesktopSupported()) {
-                Desktop.getDesktop().open(temp);
-            } else {
-                lbEstado.setText("Documento guardado en: " + temp.getAbsolutePath());
+            String rutaGuardada = GestorArchivosLocal.abrirDocumentoTemporal(doc);
+            if (rutaGuardada != null) {
+                lbEstado.setText("Documento guardado en: " + rutaGuardada);
             }
-        } catch (Exception ex) {
+        } catch (IOException | IllegalArgumentException ex) {
             lbEstado.setText("No se pudo abrir el documento: " + ex.getMessage());
         }
     }
@@ -141,25 +143,27 @@ public class FXMLAutorizadorController implements Initializable {
             try {
                 String codigoMfa = Validador.validarCodigoMfa(codigoMfaChars);
                 String firmaAutorizador = gestorLlaves.firmarConLlaveUsuario(
-                        sesion.usuario, seleccion.obtenerCadenaFirmaAutorizador(decision));
+                        sesion.getUsuario(), seleccion.obtenerCadenaFirmaAutorizador(decision));
 
                 JsonObject payload = new JsonObject();
-                payload.addProperty("idOrden", seleccion.idOrden);
+                payload.addProperty("idOrden", seleccion.getIdOrden());
                 payload.addProperty("decision", decision);
                 payload.addProperty("firmaAutorizador", firmaAutorizador);
                 payload.addProperty("codigoMfa", codigoMfa);
 
-                RespuestaServidor respuesta = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
-                lbEstado.setText(respuesta.mensaje);
-                if (respuesta.exito) {
+                RespuestaServidor respuesta = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.getToken(), payload.toString());
+                lbEstado.setText(respuesta.getMensaje());
+                if (respuesta.isExito()) {
                     cargarOrdenes();
-                } else if (respuesta.codigo == 403) {
-                    mostrarAlertaSeguridad(respuesta.mensaje);
+                } else if (respuesta.getCodigo() == HTTP_FORBIDDEN) {
+                    mostrarAlertaSeguridad(respuesta.getMensaje());
                 }
             } finally {
                 GestorLlaves.limpiar(codigoMfaChars);
             }
-        } catch (Exception ex) {
+        } catch (IllegalArgumentException ex) {
+            lbEstado.setText(ex.getMessage());
+        } catch (IOException | GeneralSecurityException ex) {
             lbEstado.setText("Error al " + accionTexto.toLowerCase() + ": " + ex.getMessage());
         }
     }
@@ -185,16 +189,16 @@ public class FXMLAutorizadorController implements Initializable {
 
     private void configurarTabla() {
         TableColumn<OrdenDTO, Number> cId = new TableColumn<>("ID");
-        cId.setCellValueFactory(d -> new javafx.beans.property.SimpleIntegerProperty(d.getValue().idOrden));
+        cId.setCellValueFactory(d -> new javafx.beans.property.SimpleIntegerProperty(d.getValue().getIdOrden()));
 
         TableColumn<OrdenDTO, String> cSol = new TableColumn<>("Solicitante");
-        cSol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().nombreSolicitante));
+        cSol.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getNombreSolicitante()));
 
         TableColumn<OrdenDTO, String> cMonto = new TableColumn<>("Monto");
-        cMonto.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().monto));
+        cMonto.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getMonto()));
 
         TableColumn<OrdenDTO, String> cEstado = new TableColumn<>("Estado");
-        cEstado.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().estado));
+        cEstado.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getEstado()));
 
         tvOrdenes.getColumns().addAll(cId, cSol, cMonto, cEstado);
         tvOrdenes.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
@@ -202,12 +206,12 @@ public class FXMLAutorizadorController implements Initializable {
 
     private void configurarTablaDetalle() {
         TableColumn<DetalleCampo, String> cCampo = new TableColumn<>("Campo");
-        cCampo.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().campo));
+        cCampo.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getCampo()));
         cCampo.setMaxWidth(160);
         cCampo.setMinWidth(130);
 
         TableColumn<DetalleCampo, String> cValor = new TableColumn<>("Valor");
-        cValor.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().valor));
+        cValor.setCellValueFactory(d -> new javafx.beans.property.SimpleStringProperty(d.getValue().getValor()));
         cValor.setCellFactory(col -> new TableCell<DetalleCampo, String>() {
             private final Text text = new Text();
             {
@@ -227,14 +231,14 @@ public class FXMLAutorizadorController implements Initializable {
 
     private void cargarOrdenes() {
         try {
-            RespuestaServidor resp = conexionProxy.enviarPeticion("LISTAR_ORDENES", sesion.token, "{}");
-            if (resp.exito) {
-                List<OrdenDTO> lista = GSON.fromJson(resp.payloadJson, new TypeToken<List<OrdenDTO>>(){}.getType());
+            RespuestaServidor resp = conexionProxy.enviarPeticion("LISTAR_ORDENES", sesion.getToken(), "{}");
+            if (resp.isExito()) {
+                List<OrdenDTO> lista = GSON.fromJson(resp.getPayloadJson(), new TypeToken<List<OrdenDTO>>(){}.getType());
                 tvOrdenes.setItems(FXCollections.observableArrayList(lista));
             } else {
-                lbEstado.setText(resp.mensaje);
+                lbEstado.setText(resp.getMensaje());
             }
-        } catch (Exception ex) {
+        } catch (IOException | GeneralSecurityException | JsonParseException ex) {
             lbEstado.setText("Error cargando órdenes: " + ex.getMessage());
         }
     }
@@ -245,29 +249,29 @@ public class FXMLAutorizadorController implements Initializable {
         try {
             JsonObject payload = new JsonObject();
             payload.addProperty("idOrden", idOrden);
-            RespuestaServidor resp = conexionProxy.enviarPeticion("OBTENER_DOCUMENTOS", sesion.token, payload.toString());
-            if (resp.exito) {
-                docsActuales = GSON.fromJson(resp.payloadJson, new TypeToken<List<DocumentoDTO>>(){}.getType());
+            RespuestaServidor resp = conexionProxy.enviarPeticion("OBTENER_DOCUMENTOS", sesion.getToken(), payload.toString());
+            if (resp.isExito()) {
+                docsActuales = GSON.fromJson(resp.getPayloadJson(), new TypeToken<List<DocumentoDTO>>(){}.getType());
                 for (DocumentoDTO d : docsActuales) {
-                    lvDocs.getItems().add(d.nombreArchivo + " [" + d.tipoArchivo + "]");
+                    lvDocs.getItems().add(d.getNombreArchivo() + " [" + d.getTipoArchivo() + "]");
                 }
             } else {
-                lbEstado.setText(resp.mensaje);
+                lbEstado.setText(resp.getMensaje());
             }
-        } catch (Exception ex) {
+        } catch (IOException | GeneralSecurityException | JsonParseException ex) {
             lbEstado.setText("Error cargando documentos: " + ex.getMessage());
         }
     }
     
-    private char[] solicitarCodigo(OrdenDTO sel, String accionTexto) throws Exception {
-        RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.token, "{}");
-        if (!mfaResp.exito) {
-            lbEstado.setText(mfaResp.mensaje);
+    private char[] solicitarCodigo(OrdenDTO sel, String accionTexto) throws IOException, GeneralSecurityException {
+        RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.getToken(), "{}");
+        if (!mfaResp.isExito()) {
+            lbEstado.setText(mfaResp.getMensaje());
             return null;
         }
         return TecladoVirtual.pedirCodigo(
                 this.stage,
                 "MFA de Autorización",
-                "Verificación de Seguridad para " + accionTexto + " Orden #" + sel.idOrden);
+                "Verificación de Seguridad para " + accionTexto + " Orden #" + sel.getIdOrden());
     }
 }

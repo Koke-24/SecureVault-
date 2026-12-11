@@ -53,7 +53,8 @@ public class FirmaDigitalUtil {
             sig.initVerify(llavePublica);
             sig.update(datos.getBytes(StandardCharsets.UTF_8));
             return sig.verify(Base64.getDecoder().decode(firmaBase64));
-        } catch (Exception e) {
+        } catch (java.security.GeneralSecurityException | IllegalArgumentException ex) {
+            System.err.println("[FIRMA] Error verificando firma RSA: " + ex.getMessage());
             return false;
         }
     }

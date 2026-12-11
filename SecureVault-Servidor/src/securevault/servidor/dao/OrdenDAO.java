@@ -1,8 +1,10 @@
 package securevault.servidor.dao;
 
+import java.security.GeneralSecurityException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -21,7 +23,7 @@ public class OrdenDAO {
 
     public int crearOrden(Connection conn, int idSolicitante, MontoPositivo monto,
             TextoSeguro beneficiario, TextoSeguro descripcion, String firmaSolicitante,
-            ListaDocumentos docs, String aesKey) throws Exception {
+            ListaDocumentos docs, String aesKey) throws SQLException, GeneralSecurityException {
 
         String montoCif = CifradoHibridoUtil.cifrarConAes(monto.getValorFormateado(), aesKey);
         String benefCif = CifradoHibridoUtil.cifrarConAes(beneficiario.getValor(), aesKey);
@@ -52,9 +54,9 @@ public class OrdenDAO {
         try (PreparedStatement psDoc = conn.prepareStatement(sqlDoc)) {
             for (DocumentoDTO doc : docs.getDocumentos()) {
                 psDoc.setInt(1, idOrdenGenerado);
-                psDoc.setString(2, doc.nombreArchivo);
-                psDoc.setString(3, doc.tipoArchivo);
-                psDoc.setBytes(4, Base64.getDecoder().decode(doc.contenidoBase64));
+                psDoc.setString(2, doc.getNombreArchivo());
+                psDoc.setString(3, doc.getTipoArchivo());
+                psDoc.setBytes(4, Base64.getDecoder().decode(doc.getContenidoBase64()));
                 psDoc.addBatch();
             }
             psDoc.executeBatch();
@@ -62,7 +64,8 @@ public class OrdenDAO {
         return idOrdenGenerado;
     }
 
-    public List<OrdenDTO> listarOrdenes(Connection conn, String rol, int idUsuario, String aesKey) throws Exception {
+    public List<OrdenDTO> listarOrdenes(Connection conn, String rol, int idUsuario, String aesKey)
+            throws SQLException, GeneralSecurityException {
         StringBuilder sql = new StringBuilder(
                 "SELECT o.id_orden, o.id_solicitante, us.usuario AS nombre_solicitante, "
                 + "o.monto_cifrado, o.beneficiario_cifrado, o.descripcion_cifrada, o.firma_solicitante, "
@@ -93,7 +96,8 @@ public class OrdenDAO {
         return lista;
     }
 
-    public OrdenDTO obtenerOrdenPorId(Connection conn, int idOrden, String aesKey) throws Exception {
+    public OrdenDTO obtenerOrdenPorId(Connection conn, int idOrden, String aesKey)
+            throws SQLException, GeneralSecurityException {
         String sql = "SELECT o.id_orden, o.id_solicitante, us.usuario AS nombre_solicitante, "
                 + "o.monto_cifrado, o.beneficiario_cifrado, o.descripcion_cifrada, o.firma_solicitante, "
                 + "o.estado, o.id_autorizador, ua.usuario AS nombre_autorizador, o.firma_autorizador, "
@@ -114,7 +118,7 @@ public class OrdenDAO {
         }
     }
 
-    public List<DocumentoDTO> obtenerDocumentos(Connection conn, int idOrden) throws Exception {
+    public List<DocumentoDTO> obtenerDocumentos(Connection conn, int idOrden) throws SQLException {
         String sql = "SELECT id_documento, id_orden, nombre_archivo, tipo_archivo, contenido "
                 + "FROM documentos_orden WHERE id_orden = ? ORDER BY id_documento ASC";
         List<DocumentoDTO> docs = new ArrayList<>();
@@ -123,12 +127,12 @@ public class OrdenDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     DocumentoDTO d = new DocumentoDTO();
-                    d.idDocumento = rs.getInt("id_documento");
-                    d.idOrden = rs.getInt("id_orden");
-                    d.nombreArchivo = rs.getString("nombre_archivo");
-                    d.tipoArchivo = rs.getString("tipo_archivo");
+                    d.setIdDocumento(rs.getInt("id_documento"));
+                    d.setIdOrden(rs.getInt("id_orden"));
+                    d.setNombreArchivo(rs.getString("nombre_archivo"));
+                    d.setTipoArchivo(rs.getString("tipo_archivo"));
                     byte[] bytes = rs.getBytes("contenido");
-                    d.contenidoBase64 = Base64.getEncoder().encodeToString(bytes);
+                    d.setContenidoBase64(Base64.getEncoder().encodeToString(bytes));
                     docs.add(d);
                 }
             }
@@ -136,7 +140,8 @@ public class OrdenDAO {
         return docs;
     }
 
-    public void resolverOrden(Connection conn, int idOrden, int idAutorizador, String nuevoEstado, String firmaAutorizador) throws Exception {
+    public void resolverOrden(Connection conn, int idOrden, int idAutorizador, String nuevoEstado, String firmaAutorizador)
+            throws SQLException {
         String sql = "UPDATE ordenes SET estado = ?, id_autorizador = ?, firma_autorizador = ?, fecha_resolucion = NOW() "
                 + "WHERE id_orden = ? AND estado = 'PENDIENTE'";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -151,22 +156,22 @@ public class OrdenDAO {
         }
     }
 
-    private OrdenDTO mapearOrden(ResultSet rs, String aesKey) throws Exception {
+    private OrdenDTO mapearOrden(ResultSet rs, String aesKey) throws SQLException, GeneralSecurityException {
         OrdenDTO dto = new OrdenDTO();
-        dto.idOrden = rs.getInt("id_orden");
-        dto.idSolicitante = rs.getInt("id_solicitante");
-        dto.nombreSolicitante = rs.getString("nombre_solicitante");
-        dto.monto = CifradoHibridoUtil.descifrarConAes(rs.getString("monto_cifrado"), aesKey);
-        dto.beneficiario = CifradoHibridoUtil.descifrarConAes(rs.getString("beneficiario_cifrado"), aesKey);
-        dto.descripcion = CifradoHibridoUtil.descifrarConAes(rs.getString("descripcion_cifrada"), aesKey);
-        dto.firmaSolicitante = rs.getString("firma_solicitante");
-        dto.estado = rs.getString("estado");
+        dto.setIdOrden(rs.getInt("id_orden"));
+        dto.setIdSolicitante(rs.getInt("id_solicitante"));
+        dto.setNombreSolicitante(rs.getString("nombre_solicitante"));
+        dto.setMonto(CifradoHibridoUtil.descifrarConAes(rs.getString("monto_cifrado"), aesKey));
+        dto.setBeneficiario(CifradoHibridoUtil.descifrarConAes(rs.getString("beneficiario_cifrado"), aesKey));
+        dto.setDescripcion(CifradoHibridoUtil.descifrarConAes(rs.getString("descripcion_cifrada"), aesKey));
+        dto.setFirmaSolicitante(rs.getString("firma_solicitante"));
+        dto.setEstado(rs.getString("estado"));
         int idAut = rs.getInt("id_autorizador");
-        dto.idAutorizador = rs.wasNull() ? null : idAut;
-        dto.nombreAutorizador = rs.getString("nombre_autorizador");
-        dto.firmaAutorizador = rs.getString("firma_autorizador");
-        dto.fechaCreacion = rs.getString("fecha_creacion");
-        dto.fechaResolucion = rs.getString("fecha_resolucion");
+        dto.setIdAutorizador(rs.wasNull() ? null : idAut);
+        dto.setNombreAutorizador(rs.getString("nombre_autorizador"));
+        dto.setFirmaAutorizador(rs.getString("firma_autorizador"));
+        dto.setFechaCreacion(rs.getString("fecha_creacion"));
+        dto.setFechaResolucion(rs.getString("fecha_resolucion"));
         return dto;
     }
 }
