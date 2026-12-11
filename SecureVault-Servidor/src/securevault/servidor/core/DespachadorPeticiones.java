@@ -390,6 +390,8 @@ public class DespachadorPeticiones {
             throws SQLException, GeneralSecurityException {
         JsonObject claims = gestorTokens.validarYExtraerPayload(token, conn);
         if (claims == null) {
+            bitacoraDAO.registrar(conn, null, "TOKEN_INVALIDO",
+                    "Token JWT inválido, expirado o revocado (" + contextoAccion + ")");
             return new ResultadoAuth(null, new RespuestaServidor(false, HTTP_UNAUTHORIZED, "Token inválido o revocado", null));
         }
         String rol = claims.get("role").getAsString();
