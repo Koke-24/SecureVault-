@@ -42,7 +42,14 @@
      WHERE id_registro = 2;
      ```
   3. Iniciar sesión en `SecureVault-Cliente` como `auditor1` y presionar el botón **Validar** en `FXMLAuditorController`.
-* **Resultado Esperado (Evidencia a capturar):** El registro `#2` y los registros encadenados posteriores se muestran resaltados en rojo como **`NO VÁLIDO (TAMPERING)`**, mientras el registro `#1` permanece en verde como **`VÁLIDO`**.
+* **Resultado Esperado (Evidencia a capturar):** El registro `#1` permanece en verde como **`VÁLIDO`**, el registro `#2` alterado aparece resaltado en rojo como **`NO VÁLIDO (TAMPERING)`**, y los registros encadenados posteriores se muestran resaltados en rojo como **`NO VÁLIDO (CADENA ROTA)`**.
+* **Evidencia:**
+
+  ![Estado original de bitacora_seguridad antes de la alteración](Evidencias/Prueba2-BitacoraSeguridadAntes.png)
+
+  ![Estado de bitacora_seguridad después de alterar el registro en MySQL](Evidencias/Prueba2-BitacoraSeguridadDespues.png)
+
+  ![Resultado de validación en el módulo Auditor detectando tampering y cadena rota](Evidencias/Prueba2-Auditoria.png)
 
 ### Prueba 3: No Repudio / Integridad de Token y Firma
 * **Objetivo:** Comprobar que el Servidor Central rechaza cualquier manipulación de firma digital o token JWT.
