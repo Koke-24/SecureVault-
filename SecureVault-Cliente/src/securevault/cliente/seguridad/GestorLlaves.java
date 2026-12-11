@@ -45,7 +45,7 @@ public class GestorLlaves {
     }
 
     public PublicKey getLlavePublicaServidor() throws GeneralSecurityException {
-        byte[] bytes = Base64.getDecoder().decode(config.getLlavePublicaServidorBase64());
+        byte[] bytes = decodificarBase64(config.getLlavePublicaServidorBase64(), "llave pública del servidor");
         try {
             return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(bytes));
         } finally {
@@ -54,15 +54,28 @@ public class GestorLlaves {
     }
 
     public String firmarConLlaveUsuario(String usuario, String datos) throws GeneralSecurityException {
-        byte[] keyBytes = Base64.getDecoder().decode(config.getLlavePrivadaUsuarioBase64(usuario));
+        byte[] keyBytes = decodificarBase64(
+                config.getLlavePrivadaUsuarioBase64(usuario),
+                "llave privada local de " + usuario);
         try {
             PrivateKey priv = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
             Signature sig = Signature.getInstance("SHA256withRSA");
             sig.initSign(priv);
             sig.update(datos.getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(sig.sign());
+        } catch (GeneralSecurityException ex) {
+            throw new GeneralSecurityException(
+                    "La llave privada local de " + usuario + " es inválida o está corrupta.", ex);
         } finally {
             limpiar(keyBytes);
+        }
+    }
+
+    private byte[] decodificarBase64(String valorBase64, String descripcion) throws GeneralSecurityException {
+        try {
+            return Base64.getDecoder().decode(valorBase64);
+        } catch (IllegalArgumentException ex) {
+            throw new GeneralSecurityException("La " + descripcion + " es inválida o está corrupta.", ex);
         }
     }
 
