@@ -30,8 +30,8 @@ El sistema opera bajo un modelo de **Confianza Cero** dividido en cuatro capas a
 
 - **Segregación de funciones (3 roles en un solo cliente):**
   - **Operador / Solicitante:** Registra órdenes con 1 a 5 documentos de respaldo (`PDF`, `JPG`, `PNG`) y firma digitalmente el proceso (`SHA256withRSA`).
-  - **Autorizador / Supervisor:** Revisa órdenes y documentos adjuntos; al aprobar verifica la integridad y autenticidad de la firma del solicitante, valida MFA y firma la resolución.
-  - **Oficial de Seguridad / Auditor:** Consulta `bitacora_seguridad` y valida elemento por elemento el encadenamiento `SHA-256` para detectar alteraciones (*Tampering*).
+  - **Autorizador / Supervisor:** Revisa órdenes y documentos adjuntos; al aprobar o rechazar verifica la integridad y autenticidad de la firma del solicitante, valida MFA con teclado virtual y firma la resolución.
+  - **Oficial de Seguridad / Auditor:** Consulta `bitacora_seguridad` y valida elemento por elemento el encadenamiento `SHA-256` para detectar alteraciones (*Tampering*) y rupturas en la cadena.
 - **Controles transversales:** Contraseñas con `PBKDF2WithHmacSHA256`, patrón *Read-Once Objects* (`char[]` / `byte[]` limpiados en memoria), tokens JWT con lista de revocación (`tokens_revocados`), MFA temporal (consola y correo SMTP configurable) y conexión a MySQL sin `root` (`sv_app`, únicamente `SELECT` e `INSERT` sobre `bitacora_seguridad`).
 
 ---
@@ -59,3 +59,4 @@ El sistema opera bajo un modelo de **Confianza Cero** dividido en cuatro capas a
 ## Documentación
 - [Documentación de Ingeniería de Software (Casos de Uso y Secuencia)](docs/Documentacion_Ingenieria_Software.md)
 - [Documentación Especializada de Seguridad y Protocolo de Pruebas](docs/Documentacion_Seguridad_y_Pruebas.md)
+- [Estándar de Código — SecureVault](docs/Estandar_Codigo_SecureVault.md)
