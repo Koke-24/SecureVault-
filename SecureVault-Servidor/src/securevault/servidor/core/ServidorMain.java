@@ -387,23 +387,25 @@ public class ServidorMain {
             return new RespuestaServidor(false, 403, "Firma digital del solicitante inválida (No Repudio fallido)", null);
         }
 
+        int idOrdenGenerado;
         conn.setAutoCommit(false);
         try {
-            int idOrden = ordenDAO.crearOrden(conn, uid, monto, beneficiario, descripcion,
+            idOrdenGenerado = ordenDAO.crearOrden(conn, uid, monto, beneficiario, descripcion,
                     ordenReq.firmaSolicitante, docs, config.getAesReposoKey());
-            bitacoraDAO.registrar(conn, uid, "CREAR_ORDEN",
-                    "Orden #" + idOrden + " creada por $" + monto.getValorFormateado() + " con " + docs.getDocumentos().size() + " documentos");
             conn.commit();
-
-            JsonObject resp = new JsonObject();
-            resp.addProperty("idOrden", idOrden);
-            return new RespuestaServidor(true, 200, "Orden #" + idOrden + " registrada y firmada correctamente", resp.toString());
         } catch (Exception ex) {
             conn.rollback();
             throw ex;
         } finally {
             conn.setAutoCommit(true);
         }
+
+        bitacoraDAO.registrar(conn, uid, "CREAR_ORDEN",
+                "Orden #" + idOrdenGenerado + " creada por $" + monto.getValorFormateado() + " con " + docs.getDocumentos().size() + " documentos");
+
+        JsonObject resp = new JsonObject();
+        resp.addProperty("idOrden", idOrdenGenerado);
+        return new RespuestaServidor(true, 200, "Orden #" + idOrdenGenerado + " registrada y firmada correctamente", resp.toString());
     }
 
     private RespuestaServidor manejarListarOrdenes(Connection conn, String token) throws Exception {
@@ -413,6 +415,10 @@ public class ServidorMain {
         }
         int uid = claims.get("uid").getAsInt();
         String rol = claims.get("role").getAsString();
+        if (!"OPERADOR".equals(rol) && !"AUTORIZADOR".equals(rol)) {
+            bitacoraDAO.registrar(conn, uid, "ACCESO_DENEGADO", "Rol " + rol + " intentó listar órdenes");
+            return new RespuestaServidor(false, 403, "Rol no autorizado para consultar órdenes", null);
+        }
         List<OrdenDTO> ordenes = ordenDAO.listarOrdenes(conn, rol, uid, config.getAesReposoKey());
         return new RespuestaServidor(true, 200, "Órdenes consultadas", GSON.toJson(ordenes));
     }
@@ -520,15 +526,16 @@ public class ServidorMain {
         conn.setAutoCommit(false);
         try {
             ordenDAO.resolverOrden(conn, idOrden, uid, decision, firmaAutorizador);
-            bitacoraDAO.registrar(conn, uid, "ORDEN_" + decision, "Orden #" + idOrden + " marcada como " + decision);
             conn.commit();
-            return new RespuestaServidor(true, 200, "Orden #" + idOrden + " " + decision + " con firma digital", null);
         } catch (Exception ex) {
             conn.rollback();
             throw ex;
         } finally {
             conn.setAutoCommit(true);
         }
+
+        bitacoraDAO.registrar(conn, uid, "ORDEN_" + decision, "Orden #" + idOrden + " marcada como " + decision);
+        return new RespuestaServidor(true, 200, "Orden #" + idOrden + " " + decision + " con firma digital", null);
     }
 
     private RespuestaServidor manejarAuditarBitacora(Connection conn, String token) throws Exception {

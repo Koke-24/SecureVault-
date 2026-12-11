@@ -3,6 +3,7 @@ package securevault.cliente.controlador;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.net.URL;
+import java.security.GeneralSecurityException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,46 +79,56 @@ public class FXMLAuditorController implements Initializable {
 
     @FXML
     private void handleBtnValidar(ActionEvent event) {
-        List<RegistroBitacoraDTO> visibles = tvBitacora.getItems();
-        if (visibles == null || visibles.isEmpty()) {
-            lbResultado.setText("No hay registros mostrados para validar.");
+        if (todosLosRegistros == null || todosLosRegistros.isEmpty()) {
+            lbResultado.setText("No hay registros cargados para validar.");
             return;
         }
-        int validos = 0;
-        int invalidos = 0;
+        auditarCadenaCompleta();
 
-        for (int i = 0; i < visibles.size(); i++) {
-            RegistroBitacoraDTO reg = visibles.get(i);
-            boolean cadenaOk;
-            if (i == 0) {
-                cadenaOk = (reg.idRegistro == 1) ? HASH_GENESIS.equals(reg.hashAnterior) : (reg.hashAnterior != null && reg.hashAnterior.length() == 64);
+        List<RegistroBitacoraDTO> visibles = tvBitacora.getItems();
+        int validosVisibles = 0;
+        int invalidosVisibles = 0;
+        for (RegistroBitacoraDTO registro : visibles) {
+            if ("VÁLIDO".equals(registro.estadoValidacion)) {
+                validosVisibles++;
             } else {
-                RegistroBitacoraDTO prev = visibles.get(i - 1);
-                cadenaOk = (prev.idRegistro + 1 == reg.idRegistro) ? prev.hashRegistro.equals(reg.hashAnterior) : true;
-            }
-
-            boolean hashOk;
-            try {
-                String uidStr = (reg.idUsuario == null) ? "0" : String.valueOf(reg.idUsuario);
-                String datos = reg.hashAnterior + "|" + reg.fecha + "|" + uidStr + "|" + reg.accion + "|" + reg.detalle;
-                String calculado = GestorLlaves.sha256Hex(datos);
-                hashOk = calculado.equals(reg.hashRegistro);
-            } catch (Exception ignored) {
-                hashOk = false;
-            }
-
-            if (cadenaOk && hashOk) {
-                reg.estadoValidacion = "VÁLIDO";
-                validos++;
-            } else {
-                reg.estadoValidacion = "NO VÁLIDO (TAMPERING)";
-                invalidos++;
+                invalidosVisibles++;
             }
         }
 
         tvBitacora.refresh();
         lbResultado.setText("Auditoría completada — Mostrados: " + visibles.size()
-                + " | Válidos: " + validos + " | No válidos (Tampering): " + invalidos);
+                + " | Válidos: " + validosVisibles + " | No válidos (Tampering): " + invalidosVisibles);
+    }
+
+    private void auditarCadenaCompleta() {
+        for (int indice = 0; indice < todosLosRegistros.size(); indice++) {
+            RegistroBitacoraDTO registro = todosLosRegistros.get(indice);
+            boolean cadenaValida;
+            if (indice == 0) {
+                cadenaValida = registro.idRegistro == 1 && HASH_GENESIS.equals(registro.hashAnterior);
+            } else {
+                RegistroBitacoraDTO anterior = todosLosRegistros.get(indice - 1);
+                cadenaValida = anterior.idRegistro + 1 == registro.idRegistro
+                        && anterior.hashRegistro != null
+                        && anterior.hashRegistro.equals(registro.hashAnterior);
+            }
+
+            boolean hashValido = verificarHashRegistro(registro);
+            registro.estadoValidacion = (cadenaValida && hashValido) ? "VÁLIDO" : "NO VÁLIDO (TAMPERING)";
+        }
+    }
+
+    private boolean verificarHashRegistro(RegistroBitacoraDTO registro) {
+        try {
+            String usuarioTexto = (registro.idUsuario == null) ? "0" : String.valueOf(registro.idUsuario);
+            String datos = registro.hashAnterior + "|" + registro.fecha + "|" + usuarioTexto
+                    + "|" + registro.accion + "|" + registro.detalle;
+            String calculado = GestorLlaves.sha256Hex(datos);
+            return calculado.equals(registro.hashRegistro);
+        } catch (GeneralSecurityException ex) {
+            return false;
+        }
     }
 
     @FXML

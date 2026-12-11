@@ -9,6 +9,7 @@ servidor.puerto=5006
 proxy.accessKeyId=PROXY-SV-01
 proxy.psk=<PSK_COMPARTIDA_CON_PROXY>
 
+# Se priorizan variables de entorno SECUREVAULT_JWT_SECRET y SECUREVAULT_AES_KEY
 jwt.secret=<SECRETO_HMAC_JWT>
 jwt.expiracionMinutos=30
 

@@ -76,6 +76,10 @@ public class ProxyMain {
                 ? envPsk.trim()
                 : props.getProperty("proxy.psk", "").trim();
 
+        if (this.psk.isEmpty() || this.psk.contains("<") || this.psk.contains(">") || this.psk.length() < 16) {
+            throw new IllegalStateException("Configuración inválida para proxy.psk / SECUREVAULT_PROXY_PSK.");
+        }
+
         this.rateLimitPorSegundo = Integer.parseInt(props.getProperty("proxy.rateLimitPorSegundo", "20").trim());
         this.maxBufferBytes = Integer.parseInt(props.getProperty("proxy.maxBufferBytes", "10485760").trim());
     }

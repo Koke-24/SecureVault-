@@ -1,6 +1,7 @@
 package securevault.servidor.seguridad;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -14,19 +15,19 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public class FirmaDigitalUtil {
 
-    public static String sha256Hex(String datos) throws Exception {
+    public static String sha256Hex(String datos) throws GeneralSecurityException {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] hash = digest.digest(datos.getBytes(StandardCharsets.UTF_8));
         return bytesToHex(hash);
     }
 
-    public static String generarHmacHex(String datos, String secreto) throws Exception {
+    public static String generarHmacHex(String datos, String secreto) throws GeneralSecurityException {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secreto.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         return bytesToHex(mac.doFinal(datos.getBytes(StandardCharsets.UTF_8)));
     }
 
-    public static boolean verificarHmacHex(String datos, String secreto, String hmacRecibido) throws Exception {
+    public static boolean verificarHmacHex(String datos, String secreto, String hmacRecibido) throws GeneralSecurityException {
         if (hmacRecibido == null) {
             return false;
         }
@@ -36,7 +37,7 @@ public class FirmaDigitalUtil {
                 hmacRecibido.getBytes(StandardCharsets.UTF_8));
     }
 
-    public static String firmarRSA(String datos, PrivateKey llavePrivada) throws Exception {
+    public static String firmarRSA(String datos, PrivateKey llavePrivada) throws GeneralSecurityException {
         Signature sig = Signature.getInstance("SHA256withRSA");
         sig.initSign(llavePrivada);
         sig.update(datos.getBytes(StandardCharsets.UTF_8));

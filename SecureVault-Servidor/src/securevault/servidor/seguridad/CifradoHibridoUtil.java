@@ -1,6 +1,7 @@
 package securevault.servidor.seguridad;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -23,7 +24,7 @@ public class CifradoHibridoUtil {
     private static final String ALG_RSA = "RSA/ECB/PKCS1Padding";
     private static final String ALG_AES = "AES/CBC/PKCS5Padding";
 
-    public static PublicKey cargarLlavePublica(String base64) throws Exception {
+    public static PublicKey cargarLlavePublica(String base64) throws GeneralSecurityException {
         byte[] bytes = Base64.getDecoder().decode(base64.trim());
         try {
             return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(bytes));
@@ -32,7 +33,7 @@ public class CifradoHibridoUtil {
         }
     }
 
-    public static PrivateKey cargarLlavePrivada(String base64) throws Exception {
+    public static PrivateKey cargarLlavePrivada(String base64) throws GeneralSecurityException {
         byte[] bytes = Base64.getDecoder().decode(base64.trim());
         try {
             return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(bytes));
@@ -41,7 +42,7 @@ public class CifradoHibridoUtil {
         }
     }
 
-    public static String[] cifrarHibrido(String textoPlano, PublicKey llavePublicaDestino) throws Exception {
+    public static String[] cifrarHibrido(String textoPlano, PublicKey llavePublicaDestino) throws GeneralSecurityException {
         KeyGenerator keyGen = KeyGenerator.getInstance("AES");
         keyGen.init(256);
         SecretKey aesKey = keyGen.generateKey();
@@ -70,7 +71,7 @@ public class CifradoHibridoUtil {
         }
     }
 
-    public static String descifrarHibrido(String llaveAesCifradaB64, String ivB64, String datosCifradosB64, PrivateKey llavePrivada) throws Exception {
+    public static String descifrarHibrido(String llaveAesCifradaB64, String ivB64, String datosCifradosB64, PrivateKey llavePrivada) throws GeneralSecurityException {
         byte[] llaveCifrada = Base64.getDecoder().decode(llaveAesCifradaB64);
         byte[] iv = Base64.getDecoder().decode(ivB64);
         byte[] datosCifrados = Base64.getDecoder().decode(datosCifradosB64);
@@ -90,7 +91,7 @@ public class CifradoHibridoUtil {
         }
     }
 
-    public static String cifrarConAes(String textoPlano, String claveAesB64) throws Exception {
+    public static String cifrarConAes(String textoPlano, String claveAesB64) throws GeneralSecurityException {
         byte[] aesBytes = Base64.getDecoder().decode(claveAesB64.trim());
         byte[] iv = new byte[16];
         new SecureRandom().nextBytes(iv);
@@ -105,7 +106,7 @@ public class CifradoHibridoUtil {
         }
     }
 
-    public static String descifrarConAes(String ivYCifrado, String claveAesB64) throws Exception {
+    public static String descifrarConAes(String ivYCifrado, String claveAesB64) throws GeneralSecurityException {
         String[] partes = ivYCifrado.split(":", 2);
         if (partes.length != 2) {
             throw new IllegalArgumentException("Formato cifrado AES inválido");

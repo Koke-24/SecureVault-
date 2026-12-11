@@ -2,8 +2,10 @@ package securevault.servidor.core;
 
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.util.Base64;
 import java.util.Properties;
 import securevault.servidor.seguridad.CifradoHibridoUtil;
 
@@ -29,6 +31,7 @@ public class ConfigServidor {
                 props.load(in);
             }
         }
+        validarConfiguracionSeguridad();
     }
 
     public int getPuerto() {
@@ -56,7 +59,11 @@ public class ConfigServidor {
     }
 
     public String getJwtSecret() {
-        return props.getProperty("jwt.secret").trim();
+        String env = System.getenv("SECUREVAULT_JWT_SECRET");
+        if (env != null && !env.trim().isEmpty()) {
+            return env.trim();
+        }
+        return props.getProperty("jwt.secret", "").trim();
     }
 
     public long getJwtExpiracionMinutos() {
@@ -64,19 +71,42 @@ public class ConfigServidor {
     }
 
     public String getAesReposoKey() {
-        return props.getProperty("aes.reposo.key").trim();
+        String env = System.getenv("SECUREVAULT_AES_KEY");
+        if (env != null && !env.trim().isEmpty()) {
+            return env.trim();
+        }
+        return props.getProperty("aes.reposo.key", "").trim();
     }
 
-    public PrivateKey getLlavePrivadaServidor() throws Exception {
-        return CifradoHibridoUtil.cargarLlavePrivada(props.getProperty("servidor.rsa.privada"));
+    public PrivateKey getLlavePrivadaServidor() throws GeneralSecurityException {
+        return CifradoHibridoUtil.cargarLlavePrivada(props.getProperty("servidor.rsa.privada", ""));
     }
 
-    public PublicKey getLlavePublicaUsuario(String usuario) throws Exception {
-        String b64 = props.getProperty("usuario." + usuario + ".rsa.publica");
-        if (b64 == null || b64.trim().isEmpty()) {
+    public PublicKey getLlavePublicaUsuario(String usuario) throws GeneralSecurityException {
+        String base64 = props.getProperty("usuario." + usuario + ".rsa.publica");
+        if (base64 == null || base64.trim().isEmpty()) {
             return null;
         }
-        return CifradoHibridoUtil.cargarLlavePublica(b64);
+        return CifradoHibridoUtil.cargarLlavePublica(base64);
+    }
+
+    private void validarConfiguracionSeguridad() {
+        validarSecreto("proxy.psk / SECUREVAULT_PROXY_PSK", getProxyPsk(), 16);
+        validarSecreto("jwt.secret / SECUREVAULT_JWT_SECRET", getJwtSecret(), 32);
+        String aesKey = getAesReposoKey();
+        validarSecreto("aes.reposo.key / SECUREVAULT_AES_KEY", aesKey, 32);
+        byte[] aesBytes = Base64.getDecoder().decode(aesKey);
+        if (aesBytes.length != 32) {
+            throw new IllegalStateException("La clave aes.reposo.key debe ser AES-256 (32 bytes en Base64).");
+        }
+        String rsaPrivada = props.getProperty("servidor.rsa.privada", "").trim();
+        validarSecreto("servidor.rsa.privada", rsaPrivada, 64);
+    }
+
+    private void validarSecreto(String nombre, String valor, int longitudMinima) {
+        if (valor == null || valor.isEmpty() || valor.contains("<") || valor.contains(">") || valor.length() < longitudMinima) {
+            throw new IllegalStateException("Configuración inválida o incompleta para " + nombre);
+        }
     }
 
     public boolean isSmtpHabilitado() {

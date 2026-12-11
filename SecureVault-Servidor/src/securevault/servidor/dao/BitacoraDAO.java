@@ -1,8 +1,10 @@
 package securevault.servidor.dao;
 
+import java.security.GeneralSecurityException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -18,59 +20,63 @@ public class BitacoraDAO {
     private static final String HASH_GENESIS =
             "0000000000000000000000000000000000000000000000000000000000000000";
 
-    public synchronized void registrar(Connection conn, Integer idUsuario, String accion, String detalle) throws Exception {
+    public synchronized void registrar(Connection conexion, Integer idUsuario, String accion, String detalle)
+            throws SQLException, GeneralSecurityException {
+        if (!conexion.getAutoCommit()) {
+            throw new IllegalStateException("La bitácora debe registrarse con autoCommit activo para preservar el encadenamiento.");
+        }
+
         String hashAnterior = HASH_GENESIS;
         String sqlUltimo = "SELECT hash_registro FROM bitacora_seguridad ORDER BY id_registro DESC LIMIT 1";
-        try (PreparedStatement ps = conn.prepareStatement(sqlUltimo);
-             ResultSet rs = ps.executeQuery()) {
-            if (rs.next()) {
-                hashAnterior = rs.getString("hash_registro");
+        try (PreparedStatement statement = conexion.prepareStatement(sqlUltimo);
+             ResultSet resultados = statement.executeQuery()) {
+            if (resultados.next()) {
+                hashAnterior = resultados.getString("hash_registro");
             }
         }
 
-        // Se fija la fecha exacta como String para que MySQL DATETIME la almacene sin desfase de zona horaria
         long ahoraMs = (System.currentTimeMillis() / 1000L) * 1000L;
-        String fechaStr = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date(ahoraMs));
+        String fechaTexto = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date(ahoraMs));
         String detalleSeguro = detalle != null && detalle.length() > 500 ? detalle.substring(0, 500) : String.valueOf(detalle);
 
-        String cadena = construirCadenaHash(hashAnterior, fechaStr, idUsuario, accion, detalleSeguro);
+        String cadena = construirCadenaHash(hashAnterior, fechaTexto, idUsuario, accion, detalleSeguro);
         String hashRegistro = FirmaDigitalUtil.sha256Hex(cadena);
 
         String sqlInsert = "INSERT INTO bitacora_seguridad (fecha, id_usuario, accion, detalle, hash_anterior, hash_registro) "
                 + "VALUES (?, ?, ?, ?, ?, ?)";
-        try (PreparedStatement ps = conn.prepareStatement(sqlInsert)) {
-            ps.setString(1, fechaStr);
+        try (PreparedStatement statement = conexion.prepareStatement(sqlInsert)) {
+            statement.setString(1, fechaTexto);
             if (idUsuario != null) {
-                ps.setInt(2, idUsuario);
+                statement.setInt(2, idUsuario);
             } else {
-                ps.setNull(2, java.sql.Types.INTEGER);
+                statement.setNull(2, java.sql.Types.INTEGER);
             }
-            ps.setString(3, accion);
-            ps.setString(4, detalleSeguro);
-            ps.setString(5, hashAnterior);
-            ps.setString(6, hashRegistro);
-            ps.executeUpdate();
+            statement.setString(3, accion);
+            statement.setString(4, detalleSeguro);
+            statement.setString(5, hashAnterior);
+            statement.setString(6, hashRegistro);
+            statement.executeUpdate();
         }
     }
 
-    public List<RegistroBitacoraDTO> listarTodos(Connection conn) throws Exception {
+    public List<RegistroBitacoraDTO> listarTodos(Connection conexion) throws SQLException {
         List<RegistroBitacoraDTO> lista = new ArrayList<>();
         String sql = "SELECT id_registro, DATE_FORMAT(fecha, '%Y-%m-%d %H:%i:%s') AS fecha_str, "
                 + "id_usuario, accion, detalle, hash_anterior, hash_registro "
                 + "FROM bitacora_seguridad ORDER BY id_registro ASC";
-        try (PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                RegistroBitacoraDTO dto = new RegistroBitacoraDTO();
-                dto.idRegistro = rs.getLong("id_registro");
-                dto.fecha = rs.getString("fecha_str");
-                int uid = rs.getInt("id_usuario");
-                dto.idUsuario = rs.wasNull() ? null : uid;
-                dto.accion = rs.getString("accion");
-                dto.detalle = rs.getString("detalle");
-                dto.hashAnterior = rs.getString("hash_anterior");
-                dto.hashRegistro = rs.getString("hash_registro");
-                lista.add(dto);
+        try (PreparedStatement statement = conexion.prepareStatement(sql);
+             ResultSet resultados = statement.executeQuery()) {
+            while (resultados.next()) {
+                RegistroBitacoraDTO registro = new RegistroBitacoraDTO();
+                registro.idRegistro = resultados.getLong("id_registro");
+                registro.fecha = resultados.getString("fecha_str");
+                int uid = resultados.getInt("id_usuario");
+                registro.idUsuario = resultados.wasNull() ? null : uid;
+                registro.accion = resultados.getString("accion");
+                registro.detalle = resultados.getString("detalle");
+                registro.hashAnterior = resultados.getString("hash_anterior");
+                registro.hashRegistro = resultados.getString("hash_registro");
+                lista.add(registro);
             }
         }
         return lista;
