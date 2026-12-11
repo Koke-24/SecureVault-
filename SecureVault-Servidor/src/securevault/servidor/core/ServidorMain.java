@@ -1,7 +1,9 @@
 package securevault.servidor.core;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import java.io.BufferedInputStream;
@@ -276,17 +278,20 @@ public class ServidorMain {
                     return new RespuestaServidor(false, 400, "Acción desconocida: " + peticion.accion, null);
             }
         } catch (IllegalArgumentException e) {
-            return new RespuestaServidor(false, 400, e.getMessage(), null);
+            String mensaje = e.getMessage() != null ? e.getMessage() : "Solicitud inválida.";
+            return new RespuestaServidor(false, 400, mensaje, null);
+        } catch (JsonParseException | IllegalStateException e) {
+            return new RespuestaServidor(false, 400, "Formato de datos inválido.", null);
         } catch (Exception e) {
             System.err.println("[SERVIDOR] Error en acción " + peticion.accion + ": " + e.getMessage());
-            return new RespuestaServidor(false, 500, "Error interno: " + e.getMessage(), null);
+            return new RespuestaServidor(false, 500, "Error interno del servidor.", null);
         }
     }
 
     private RespuestaServidor manejarLogin(Connection conn, String payloadJson) throws Exception {
-        JsonObject req = JsonParser.parseString(payloadJson).getAsJsonObject();
-        String usuario = Validador.validarUsuario(req.get("usuario").getAsString());
-        char[] passwordChars = req.get("password").getAsString().toCharArray();
+        JsonObject req = parsearJsonObjeto(payloadJson);
+        String usuario = Validador.validarUsuario(obtenerTextoObligatorio(req, "usuario"));
+        char[] passwordChars = obtenerTextoObligatorio(req, "password").toCharArray();
         try {
             try {
                 Validador.validarPassword(passwordChars);
@@ -325,9 +330,9 @@ public class ServidorMain {
     }
 
     private RespuestaServidor manejarVerificarMfa(Connection conn, String payloadJson) throws Exception {
-        JsonObject req = JsonParser.parseString(payloadJson).getAsJsonObject();
-        String usuario = Validador.validarUsuario(req.get("usuario").getAsString());
-        String codigo = Validador.validarCodigoMfa(req.get("codigo").getAsString());
+        JsonObject req = parsearJsonObjeto(payloadJson);
+        String usuario = Validador.validarUsuario(obtenerTextoObligatorio(req, "usuario"));
+        String codigo = Validador.validarCodigoMfa(obtenerTextoObligatorio(req, "codigo"));
 
         UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorUsuario(conn, usuario);
         if (u == null || !u.activo) {
@@ -438,7 +443,8 @@ public class ServidorMain {
         }
         int uid = claims.get("uid").getAsInt();
         String rol = claims.get("role").getAsString();
-        int idOrden = JsonParser.parseString(payloadJson).getAsJsonObject().get("idOrden").getAsInt();
+        JsonObject req = parsearJsonObjeto(payloadJson);
+        int idOrden = obtenerEnteroObligatorio(req, "idOrden");
 
         OrdenDTO orden;
         try {
@@ -499,10 +505,10 @@ public class ServidorMain {
 
         int uid = claims.get("uid").getAsInt();
         String username = claims.get("sub").getAsString();
-        JsonObject req = JsonParser.parseString(payloadJson).getAsJsonObject();
-        int idOrden = req.get("idOrden").getAsInt();
-        String decision = req.get("decision").getAsString().trim().toUpperCase();
-        String firmaAutorizador = req.get("firmaAutorizador").getAsString();
+        JsonObject req = parsearJsonObjeto(payloadJson);
+        int idOrden = obtenerEnteroObligatorio(req, "idOrden");
+        String decision = obtenerTextoObligatorio(req, "decision").trim().toUpperCase();
+        String firmaAutorizador = obtenerTextoObligatorio(req, "firmaAutorizador");
         String codigoMfa = req.has("codigoMfa") && !req.get("codigoMfa").isJsonNull() ? req.get("codigoMfa").getAsString() : "";
 
         if (!"APROBADA".equals(decision) && !"RECHAZADA".equals(decision)) {
@@ -583,14 +589,43 @@ public class ServidorMain {
     }
 
     private PublicKey obtenerLlavePublica(Connection conn, String username, int idUsuario) throws Exception {
+        UsuarioDAO.UsuarioRecord usuario = usuarioDAO.buscarPorId(conn, idUsuario);
+        if (usuario != null && usuario.llavePublica != null && !usuario.llavePublica.trim().isEmpty()) {
+            return CifradoHibridoUtil.cargarLlavePublica(usuario.llavePublica);
+        }
         PublicKey desdeProps = config.getLlavePublicaUsuario(username);
         if (desdeProps != null) {
             return desdeProps;
         }
-        UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorId(conn, idUsuario);
-        if (u == null) {
-            throw new IllegalStateException("Usuario no encontrado para llave pública");
+        throw new IllegalStateException("Llave pública no encontrada para el usuario");
+    }
+
+    private JsonObject parsearJsonObjeto(String payloadJson) {
+        if (payloadJson == null || payloadJson.trim().isEmpty()) {
+            throw new IllegalArgumentException("Solicitud vacía.");
         }
-        return CifradoHibridoUtil.cargarLlavePublica(u.llavePublica);
+        JsonElement elemento = JsonParser.parseString(payloadJson);
+        if (!elemento.isJsonObject()) {
+            throw new IllegalArgumentException("Formato de solicitud inválido.");
+        }
+        return elemento.getAsJsonObject();
+    }
+
+    private String obtenerTextoObligatorio(JsonObject objeto, String campo) {
+        if (!objeto.has(campo) || objeto.get(campo).isJsonNull() || !objeto.get(campo).isJsonPrimitive()) {
+            throw new IllegalArgumentException("Campo obligatorio faltante: " + campo);
+        }
+        return objeto.get(campo).getAsString();
+    }
+
+    private int obtenerEnteroObligatorio(JsonObject objeto, String campo) {
+        if (!objeto.has(campo) || objeto.get(campo).isJsonNull() || !objeto.get(campo).isJsonPrimitive()) {
+            throw new IllegalArgumentException("Campo numérico inválido: " + campo);
+        }
+        try {
+            return objeto.get(campo).getAsInt();
+        } catch (NumberFormatException | UnsupportedOperationException ex) {
+            throw new IllegalArgumentException("Campo numérico inválido: " + campo);
+        }
     }
 }
