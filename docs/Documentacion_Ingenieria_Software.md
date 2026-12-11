@@ -2,7 +2,7 @@
 
 ## 1. Diagrama de Casos de Uso
 
-![[Diagramas/CasosDeUso.png]]
+![CasosDeUso.png](Diagramas/CasosDeUso.png)
 
 ---
 
@@ -215,103 +215,103 @@
 ## 3. Diagramas de Secuencia (Uno por Cada Flujo)
 
 ### CU-01 — Flujo Normal: Iniciar Sesión
-![[Diagramas/CU-01-FN.png]]
+![CU-01-FN.png](Diagramas/CU-01-FN.png)
 
 ### CU-01 — EX-01: Credenciales Inválidas o Cuenta Bloqueada
-![[Diagramas/CU-01-EX-01.png]]
+![CU-01-EX-01.png](Diagramas/CU-01-EX-01.png)
 
 ### CU-01 — EX-02: Código MFA Inválido o Expirado
-![[Diagramas/CU-01-EX-02.png]]
+![CU-01-EX-02.png](Diagramas/CU-01-EX-02.png)
 
 ### CU-01 — EX-03: Error de Formato o de Conexión
-![[Diagramas/CU-01-EX-03.png]]
+![CU-01-EX-03.png](Diagramas/CU-01-EX-03.png)
 
 ---
 
 ### CU-02 — Flujo Normal: Registrar Orden Financiera
-![[Diagramas/CU-02-FN.png]]
+![CU-02-FN.png](Diagramas/CU-02-FN.png)
 
 ### CU-02 — FA-01: Limpiar Documentos Adjuntos
-![[Diagramas/CU-02-FA-01.png]]
+![CU-02-FA-01.png](Diagramas/CU-02-FA-01.png)
 
 ### CU-02 — EX-01: Datos o Documentos Inválidos
-![[Diagramas/CU-02-EX-01.png]]
+![CU-02-EX-01.png](Diagramas/CU-02-EX-01.png)
 
 ### CU-02 — EX-02: Firma Digital del Solicitante Inválida
-![[Diagramas/CU-02-EX-02.png]]
+![CU-02-EX-02.png](Diagramas/CU-02-EX-02.png)
 
 ### CU-02 — EX-03: Sesión Inválida, Expirada o Revocada
-![[Diagramas/CU-02-EX-03.png]]
+![CU-02-EX-03.png](Diagramas/CU-02-EX-03.png)
 
 ---
 
 ### CU-03 — Flujo Normal: Consultar Órdenes
-![[Diagramas/CU-03-FN.png]]
+![CU-03-FN.png](Diagramas/CU-03-FN.png)
 
 ### CU-03 — FA-01: Visualizar Detalle de Orden en Tabla
-![[Diagramas/CU-03-FA-01.png]]
+![CU-03-FA-01.png](Diagramas/CU-03-FA-01.png)
 
 ### CU-03 — EX-01: Sesión Inválida, Expirada o Revocada
-![[Diagramas/CU-03-EX-01.png]]
+![CU-03-EX-01.png](Diagramas/CU-03-EX-01.png)
 
 ---
 
 ### CU-04 — Flujo Normal: Consultar Documentos
-![[Diagramas/CU-04-FN.png]]
+![CU-04-FN.png](Diagramas/CU-04-FN.png)
 
 ### CU-04 — FA-01: Apertura de Escritorio No Soportada
-![[Diagramas/CU-04-FA-01.png]]
+![CU-04-FA-01.png](Diagramas/CU-04-FA-01.png)
 
 ### CU-04 — EX-01: Acceso No Autorizado u Orden Inexistente
-![[Diagramas/CU-04-EX-01.png]]
+![CU-04-EX-01.png](Diagramas/CU-04-EX-01.png)
 
 ### CU-04 — EX-02: Sin Documento Seleccionado
-![[Diagramas/CU-04-EX-02.png]]
+![CU-04-EX-02.png](Diagramas/CU-04-EX-02.png)
 
 ---
 
 ### CU-05 — Flujo Normal: Aprobar Orden Financiera
-![[Diagramas/CU-05-FN.png]]
+![CU-05-FN.png](Diagramas/CU-05-FN.png)
 
 ### CU-05 — FA-01: Rechazar Orden Financiera
-![[Diagramas/CU-05-FA-01.png]]
+![CU-05-FA-01.png](Diagramas/CU-05-FA-01.png)
 
 ### CU-05 — FA-02: Cancelación del Diálogo MFA
-![[Diagramas/CU-05-FA-02.png]]
+![CU-05-FA-02.png](Diagramas/CU-05-FA-02.png)
 
 ### CU-05 — EX-01: Intento de Autoaprobación o Autorechazo
-![[Diagramas/CU-05-EX-01.png]]
+![CU-05-EX-01.png](Diagramas/CU-05-EX-01.png)
 
 ### CU-05 — EX-02: Orden Ya Resuelta o Inexistente
-![[Diagramas/CU-05-EX-02.png]]
+![CU-05-EX-02.png](Diagramas/CU-05-EX-02.png)
 
 ### CU-05 — EX-03: Código MFA Inválido o Expirado
-![[Diagramas/CU-05-EX-03.png]]
+![CU-05-EX-03.png](Diagramas/CU-05-EX-03.png)
 
 ### CU-05 — EX-04: Firma del Solicitante o del Autorizador Alterada
-![[Diagramas/CU-05-EX-04.png]]
+![CU-05-EX-04.png](Diagramas/CU-05-EX-04.png)
 
 ### CU-05 — EX-05: Sesión Inválida, Expirada o Revocada
-![[Diagramas/CU-05-EX-05.png]]
+![CU-05-EX-05.png](Diagramas/CU-05-EX-05.png)
 
 ---
 
 ### CU-06 — Flujo Normal: Auditar Bitácora
-![[Diagramas/CU-06-FN.png]]
+![CU-06-FN.png](Diagramas/CU-06-FN.png)
 
 ### CU-06 — FA-01: Filtrar por Fecha y Limpiar Filtro
-![[Diagramas/CU-06-FA-01.png]]
+![CU-06-FA-01.png](Diagramas/CU-06-FA-01.png)
 
 ### CU-06 — EX-01: Alteración / Tampering Detectada en Registro
-![[Diagramas/CU-06-EX-01.png]]
+![CU-06-EX-01.png](Diagramas/CU-06-EX-01.png)
 
 ### CU-06 — EX-02: Sesión Inválida o Sin Registros Cargados
-![[Diagramas/CU-06-EX-02.png]]
+![CU-06-EX-02.png](Diagramas/CU-06-EX-02.png)
 
 ---
 
 ### CU-07 — Flujo Normal: Cerrar Sesión
-![[Diagramas/CU-07-FN.png]]
+![CU-07-FN.png](Diagramas/CU-07-FN.png)
 
 ### CU-07 — EX-01: Error de Comunicación o Token Ya Inválido
-![[Diagramas/CU-07-EX-01.png]]
+![CU-07-EX-01.png](Diagramas/CU-07-EX-01.png)
