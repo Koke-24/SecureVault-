@@ -78,7 +78,7 @@ public class DespachadorPeticiones {
                 case "OBTENER_DOCUMENTOS":
                     return manejarObtenerDocumentos(conn, peticion.getToken(), peticion.getPayloadJson());
                 case "SOLICITAR_MFA_AUTORIZACION":
-                    return manejarSolicitarMfaAutorizacion(conn, peticion.getToken());
+                    return manejarSolicitarMfaAutorizacion(conn, peticion.getToken(), peticion.getPayloadJson());
                 case "RESOLVER_ORDEN":
                     return manejarResolverOrden(conn, peticion.getToken(), peticion.getPayloadJson());
                 case "AUDITAR_BITACORA":
@@ -260,7 +260,7 @@ public class DespachadorPeticiones {
         return new RespuestaServidor(true, HTTP_OK, "Documentos obtenidos", GSON.toJson(docs));
     }
 
-    private RespuestaServidor manejarSolicitarMfaAutorizacion(Connection conn, String token)
+    private RespuestaServidor manejarSolicitarMfaAutorizacion(Connection conn, String token, String payloadJson)
             throws SQLException, GeneralSecurityException {
         ResultadoAuth auth = autenticarYAutorizar(conn, token, "intentó solicitar MFA de aprobación", "AUTORIZADOR");
         if (auth.error != null) {
@@ -268,6 +268,22 @@ public class DespachadorPeticiones {
         }
         int uid = auth.claims.get("uid").getAsInt();
         String username = auth.claims.get("sub").getAsString();
+
+        JsonObject req = parsearJsonObjeto(payloadJson);
+        int idOrden = obtenerEnteroObligatorio(req, "idOrden");
+        ResultadoOrden resOrden = obtenerOrdenVerificada(conn, idOrden, uid);
+        if (resOrden.error != null) {
+            return resOrden.error;
+        }
+        OrdenDTO orden = resOrden.orden;
+        if (orden.getIdSolicitante() == uid) {
+            bitacoraDAO.registrar(conn, uid, "SEGREGACION_VIOLADA", "Intento de auto-aprobación en orden #" + idOrden);
+            return new RespuestaServidor(false, HTTP_FORBIDDEN, "Prohibido aprobar o rechazar sus propias solicitudes", null);
+        }
+        if (!"PENDIENTE".equals(orden.getEstado())) {
+            return new RespuestaServidor(false, HTTP_CONFLICT, "La orden ya fue resuelta anteriormente", null);
+        }
+
         UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorId(conn, uid);
         String correoDestino = (u != null) ? u.secretoMfa : null;
         boolean smtpActivo = enviarCodigoMfa("auth:" + username, correoDestino);

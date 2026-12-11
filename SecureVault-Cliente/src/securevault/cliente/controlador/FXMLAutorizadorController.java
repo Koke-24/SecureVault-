@@ -134,6 +134,11 @@ public class FXMLAutorizadorController implements Initializable {
             AlertasUI.mostrarAdvertencia(stage, "Selección requerida", "Seleccione una orden.");
             return;
         }
+        if (!"PENDIENTE".equals(seleccion.getEstado())) {
+            AlertasUI.mostrarAdvertencia(stage, "Orden ya resuelta",
+                    "La orden #" + seleccion.getIdOrden() + " ya fue resuelta (" + seleccion.getEstado() + ").");
+            return;
+        }
         try {
             char[] codigoMfaChars = solicitarCodigo(seleccion, accionTexto);
             if (codigoMfaChars == null) {
@@ -257,7 +262,9 @@ public class FXMLAutorizadorController implements Initializable {
     }
     
     private char[] solicitarCodigo(OrdenDTO sel, String accionTexto) throws IOException, GeneralSecurityException {
-        RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.getToken(), "{}");
+        JsonObject payload = new JsonObject();
+        payload.addProperty("idOrden", sel.getIdOrden());
+        RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.getToken(), payload.toString());
         if (!mfaResp.isExito()) {
             AlertasUI.mostrarError(stage, "Error MFA", mfaResp.getMensaje());
             return null;
