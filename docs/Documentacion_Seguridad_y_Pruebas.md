@@ -22,7 +22,7 @@
 * **Objetivo:** Comprobar que el tráfico entre Cliente y Proxy viaja cifrado e ilegible.
 * **Procedimiento:**
   1. Abrir **Wireshark** y aplicar el filtro: `tcp.port == 5005`.
-  2. Iniciar sesión en `SecureVault-Cliente` con `operador1` / `Secure2026!` y enviar una orden.
+  2. Iniciar sesión en `SecureVault-Cliente` con `operador1` / `Operador#2026!` y enviar una orden.
   3. En Wireshark, seleccionar un paquete hacia el puerto `5005` $\rightarrow$ *Follow* $\rightarrow$ *TCP Stream*.
 * **Resultado Esperado (Evidencia a capturar):** Se observa únicamente el JSON del `SobreHibrido` (`llaveAesCifrada`, `iv`, `datosCifrados` en Base64), sin contraseñas, tokens ni montos en texto plano.
 

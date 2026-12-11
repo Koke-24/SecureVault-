@@ -44,7 +44,7 @@ El sistema opera bajo un modelo de **Confianza Cero** dividido en cuatro capas a
    cd SecureVault-
    ```
 2. **Base de datos (MySQL 8):**
-   Ejecutar [SecureVault_completo.sql](SecureVault_completo.sql) para crear la base `securevault`, el usuario `sv_app` y los usuarios iniciales (`operador1`, `autorizador1`, `auditor1` — contraseña `Secure2026!`).
+   Ejecutar [SecureVault_completo.sql](SecureVault_completo.sql) para crear la base `securevault`, el usuario `sv_app` y los usuarios iniciales (`operador1` / `Operador#2026!`, `autorizador1` / `Autorizador$2026!`, `auditor1` / `Auditor%2026!`).
 3. **Abrir en Apache NetBeans (JDK 8):**
    Abrir los proyectos `SecureVault-Servidor`, `SecureVault-Proxy` y `SecureVault-Cliente`.
 4. **Configuración y variables de entorno:**
