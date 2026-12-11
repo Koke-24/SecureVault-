@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <project name="SecureVault-Proxy" default="default" basedir=".">
     <description>Builds, tests, and runs the project SecureVault-Proxy (Proxy / Firewall).</description>
     <import file="nbproject/build-impl.xml"/>
