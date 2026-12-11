@@ -54,11 +54,16 @@ public final class Validador {
         }
     }
 
-    public static String validarCodigoMfa(String raw) {
-        if (raw == null || !PATRON_MFA.matcher(raw.trim()).matches()) {
+    public static String validarCodigoMfa(char[] raw) {
+        if (raw == null || raw.length != 6) {
             throw new IllegalArgumentException("El código MFA debe tener exactamente 6 dígitos.");
         }
-        return raw.trim();
+        for (char c : raw) {
+            if (c < '0' || c > '9') {
+                throw new IllegalArgumentException("El código MFA debe tener exactamente 6 dígitos.");
+            }
+        }
+        return new String(raw);
     }
 
     public static String validarMonto(String raw) {

@@ -21,7 +21,6 @@ import securevault.cliente.modelo.SesionActual;
 import securevault.cliente.red.ConexionProxy;
 import securevault.cliente.seguridad.GestorLlaves;
 import securevault.cliente.seguridad.Validador;
-import securevault.cliente.vista.TecladoVirtual;
 
 public class FXMLInicioSesionController implements Initializable {
 
@@ -88,13 +87,10 @@ public class FXMLInicioSesionController implements Initializable {
     private void handleBtnVerificarMfa(ActionEvent event) {
         char[] codigoChars = teclado.obtenerCodigo();
         try {
-            if (codigoChars == null) {
-                lbEstado.setText("El código MFA debe tener exactamente 6 dígitos.");
-                return;
-            }
+            String codigo = Validador.validarCodigoMfa(codigoChars);
             JsonObject payload = new JsonObject();
             payload.addProperty("usuario", usuarioPendiente);
-            payload.addProperty("codigo", new String(codigoChars));
+            payload.addProperty("codigo", codigo);
 
             RespuestaServidor resp = conexionProxy.enviarPeticion("VERIFICAR_MFA", null, payload.toString());
             if (!resp.exito) {

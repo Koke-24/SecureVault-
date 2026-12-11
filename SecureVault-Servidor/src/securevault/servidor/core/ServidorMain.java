@@ -394,20 +394,20 @@ public class ServidorMain {
             return new RespuestaServidor(false, 409, "La orden ya fue resuelta anteriormente", null);
         }
 
-        if ("APROBADA".equals(decision)) {
-            codigoMfa = Validador.validarCodigoMfa(codigoMfa);
-            if (!gestorMFA.validarCodigo("auth:" + username, codigoMfa)) {
-                bitacoraDAO.registrar(conn, uid, "MFA_AUTORIZACION_FALLIDO", "MFA inválido al aprobar orden #" + idOrden);
-                return new RespuestaServidor(false, 401, "Código MFA inválido o expirado", null);
-            }
-            // Regla clave: al intentar aprobar se verifica integridad y autenticidad de la firma del solicitante
-            PublicKey pubSolicitante = obtenerLlavePublica(conn, orden.nombreSolicitante, orden.idSolicitante);
-            if (!FirmaDigitalUtil.verificarRSA(orden.obtenerCadenaFirmaSolicitante(), orden.firmaSolicitante, pubSolicitante)) {
-                bitacoraDAO.registrar(conn, uid, "FIRMA_SOLICITANTE_ALTERADA",
-                        "Integridad/autenticidad fallida en firma del solicitante para orden #" + idOrden);
-                return new RespuestaServidor(false, 403,
-                        "ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados.", null);
-            }
+        codigoMfa = Validador.validarCodigoMfa(codigoMfa);
+        if (!gestorMFA.validarCodigo("auth:" + username, codigoMfa)) {
+            bitacoraDAO.registrar(conn, uid, "MFA_AUTORIZACION_FALLIDO",
+                    "MFA inválido al resolver (" + decision + ") orden #" + idOrden);
+            return new RespuestaServidor(false, 401, "Código MFA inválido o expirado", null);
+        }
+
+        // Se verifica integridad y autenticidad de la firma del solicitante tanto al aprobar como al rechazar
+        PublicKey pubSolicitante = obtenerLlavePublica(conn, orden.nombreSolicitante, orden.idSolicitante);
+        if (!FirmaDigitalUtil.verificarRSA(orden.obtenerCadenaFirmaSolicitante(), orden.firmaSolicitante, pubSolicitante)) {
+            bitacoraDAO.registrar(conn, uid, "FIRMA_SOLICITANTE_ALTERADA",
+                    "Integridad/autenticidad fallida en firma del solicitante para orden #" + idOrden);
+            return new RespuestaServidor(false, 403,
+                    "ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados.", null);
         }
 
         PublicKey pubAutorizador = obtenerLlavePublica(conn, username, uid);

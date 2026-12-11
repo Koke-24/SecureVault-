@@ -9,7 +9,6 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.util.Base64;
 import java.util.List;
-import java.util.Optional;
 import java.util.ResourceBundle;
 import javafx.collections.FXCollections;
 import javafx.event.ActionEvent;
@@ -23,7 +22,6 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
-import javafx.scene.control.TextInputDialog;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import securevault.cliente.modelo.DocumentoDTO;
@@ -128,33 +126,28 @@ public class FXMLAutorizadorController implements Initializable {
             return;
         }
         try {
-            RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.token, "{}");
-            if (!mfaResp.exito) {
-                lbEstado.setText(mfaResp.mensaje);
+            char[] res = solicitarCodigo(sel, "Aprobar");
+            if (res == null) {
                 return;
             }
-            TextInputDialog dialog = new TextInputDialog();
-            dialog.setTitle("MFA de Autorización");
-            dialog.setHeaderText("Verificación de Seguridad para Aprobar Orden #" + sel.idOrden);
-            dialog.setContentText("Ingrese el código MFA (6 dígitos):");
-            Optional<String> res = dialog.showAndWait();
-            if (!res.isPresent() || res.get().trim().isEmpty()) {
-                return;
-            }
-            String codigoMfa = Validador.validarCodigoMfa(res.get());
-            String firmaAut = gestorLlaves.firmarConLlaveUsuario(
-                    sesion.usuario, sel.obtenerCadenaFirmaAutorizador("APROBADA"));
+            try {
+                String codigoMfa = Validador.validarCodigoMfa(res);
+                String firmaAut = gestorLlaves.firmarConLlaveUsuario(
+                        sesion.usuario, sel.obtenerCadenaFirmaAutorizador("APROBADA"));
 
-            JsonObject payload = new JsonObject();
-            payload.addProperty("idOrden", sel.idOrden);
-            payload.addProperty("decision", "APROBADA");
-            payload.addProperty("firmaAutorizador", firmaAut);
-            payload.addProperty("codigoMfa", codigoMfa);
+                JsonObject payload = new JsonObject();
+                payload.addProperty("idOrden", sel.idOrden);
+                payload.addProperty("decision", "APROBADA");
+                payload.addProperty("firmaAutorizador", firmaAut);
+                payload.addProperty("codigoMfa", codigoMfa);
 
-            RespuestaServidor resp = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
-            lbEstado.setText(resp.mensaje);
-            if (resp.exito) {
-                cargarOrdenes();
+                RespuestaServidor resp = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
+                lbEstado.setText(resp.mensaje);
+                if (resp.exito) {
+                    cargarOrdenes();
+                }
+            } finally {
+                GestorLlaves.limpiar(res);
             }
         } catch (Exception ex) {
             lbEstado.setText("Error al aprobar: " + ex.getMessage());
@@ -169,19 +162,31 @@ public class FXMLAutorizadorController implements Initializable {
             return;
         }
         try {
-            String firmaAut = gestorLlaves.firmarConLlaveUsuario(
-                    sesion.usuario, sel.obtenerCadenaFirmaAutorizador("RECHAZADA"));
-
-            JsonObject payload = new JsonObject();
-            payload.addProperty("idOrden", sel.idOrden);
-            payload.addProperty("decision", "RECHAZADA");
-            payload.addProperty("firmaAutorizador", firmaAut);
-
-            RespuestaServidor resp = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
-            lbEstado.setText(resp.mensaje);
-            if (resp.exito) {
-                cargarOrdenes();
+            char[] res = solicitarCodigo(sel, "Rechazar");
+            if (res == null) {
+                return;
             }
+            
+            try {
+                String codigoMfa = Validador.validarCodigoMfa(res);
+            
+                String firmaAut = gestorLlaves.firmarConLlaveUsuario(
+                        sesion.usuario, sel.obtenerCadenaFirmaAutorizador("RECHAZADA"));
+
+                JsonObject payload = new JsonObject();
+                payload.addProperty("idOrden", sel.idOrden);
+                payload.addProperty("decision", "RECHAZADA");
+                payload.addProperty("firmaAutorizador", firmaAut);
+                payload.addProperty("codigoMfa", codigoMfa);
+
+                RespuestaServidor resp = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
+                lbEstado.setText(resp.mensaje);
+                if (resp.exito) {
+                    cargarOrdenes();
+                }
+            } finally {
+                GestorLlaves.limpiar(res);
+            }   
         } catch (Exception ex) {
             lbEstado.setText("Error al rechazar: " + ex.getMessage());
         }
@@ -283,5 +288,17 @@ public class FXMLAutorizadorController implements Initializable {
         } catch (Exception ex) {
             lbEstado.setText("Error cargando documentos: " + ex.getMessage());
         }
+    }
+    
+    private char[] solicitarCodigo(OrdenDTO sel, String accionTexto) throws Exception {
+        RespuestaServidor mfaResp = conexionProxy.enviarPeticion("SOLICITAR_MFA_AUTORIZACION", sesion.token, "{}");
+        if (!mfaResp.exito) {
+            lbEstado.setText(mfaResp.mensaje);
+            return null;
+        }
+        return TecladoVirtual.pedirCodigo(
+                this.stage,
+                "MFA de Autorización",
+                "Verificación de Seguridad para " + accionTexto + " Orden #" + sel.idOrden);
     }
 }
