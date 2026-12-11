@@ -1,12 +1,14 @@
 package securevault.cliente.seguridad;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.regex.Pattern;
 
 public final class Validador {
 
     private static final Pattern PATRON_USUARIO = Pattern.compile("^[a-zA-Z][a-zA-Z0-9._-]{4,29}$");
-    private static final Pattern PATRON_MFA = Pattern.compile("^\\d{6}$");
     private static final Pattern PATRON_TEXTO = Pattern.compile("^[\\p{L}\\p{N}\\s.,;:()/#\\-_$]+$");
+    private static final BigDecimal MONTO_MAXIMO = new BigDecimal("100000000.00");
     private static final String ESPECIALES_PASS = "!@#$%^&*._-+=?";
 
     private Validador() {}
@@ -70,16 +72,16 @@ public final class Validador {
         if (raw == null || raw.trim().isEmpty()) {
             throw new IllegalArgumentException("El monto es obligatorio.");
         }
-        double val;
+        BigDecimal valor;
         try {
-            val = Double.parseDouble(raw.trim());
-        } catch (NumberFormatException e) {
+            valor = new BigDecimal(raw.trim());
+        } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("El monto debe ser numérico.");
         }
-        if (val <= 0 || val > 100000000.00) {
+        if (valor.compareTo(BigDecimal.ZERO) <= 0 || valor.compareTo(MONTO_MAXIMO) > 0) {
             throw new IllegalArgumentException("El monto debe ser mayor a 0 y menor o igual a 100,000,000.00.");
         }
-        return String.format(java.util.Locale.US, "%.2f", val);
+        return valor.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     public static String validarTexto(String raw, String campo, int min, int max) {

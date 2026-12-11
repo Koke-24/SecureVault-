@@ -99,7 +99,9 @@ public class FXMLInicioSesionController implements Initializable {
             }
             JsonObject data = JsonParser.parseString(resp.payloadJson).getAsJsonObject();
             sesion.token = data.get("token").getAsString();
-            System.out.println("[CLIENTE] Token JWT de sesión (para pruebas): " + sesion.token);
+            if (Boolean.getBoolean("securevault.debug")) {
+                System.out.println("[CLIENTE] Token JWT de sesión (debug): " + sesion.token);
+            }
             sesion.idUsuario = data.get("idUsuario").getAsInt();
             sesion.usuario = data.get("usuario").getAsString();
             sesion.rol = data.get("rol").getAsString();

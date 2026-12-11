@@ -39,7 +39,7 @@
             <Button text="Abrir Documento Seleccionado" onAction="#handleBtnAbrirDoc" />
             <HBox spacing="10.0">
                 <Button text="Aprobar Orden (MFA + Firma)" style="-fx-background-color: #2e7d32; -fx-text-fill: white;" onAction="#handleBtnAprobar" />
-                <Button text="Rechazar Orden (Firma)" style="-fx-background-color: #c62828; -fx-text-fill: white;" onAction="#handleBtnRechazar" />
+                <Button text="Rechazar Orden (MFA + Firma)" style="-fx-background-color: #c62828; -fx-text-fill: white;" onAction="#handleBtnRechazar" />
             </HBox>
             <Label fx:id="lbEstado" wrapText="true" />
         </VBox>

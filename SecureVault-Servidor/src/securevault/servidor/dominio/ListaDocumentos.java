@@ -9,36 +9,22 @@ import java.util.Set;
 import securevault.servidor.modelo.DocumentoDTO;
 
 /**
- * Primitiva de dominio inmutable que valida de 1 a 5 documentos de respaldo.
+ * Primitiva de dominio inmutable que valida de 1 a 5 documentos de respaldo (nombre, tamaño y magic bytes).
  */
 public final class ListaDocumentos {
 
     private static final Set<String> EXTENSIONES_PERMITIDAS = new HashSet<>(
             Arrays.asList("pdf", "jpg", "jpeg", "png")
     );
-    private static final int MAX_BYTES_ARCHIVO = 2 * 1024 * 1024; // 2 MB por documento
+    private static final int MAX_BYTES_ARCHIVO = 2 * 1024 * 1024;
     private final List<DocumentoDTO> documentos;
 
     public ListaDocumentos(List<DocumentoDTO> docs) {
         if (docs == null || docs.isEmpty() || docs.size() > 5) {
             throw new IllegalArgumentException("Debe adjuntar entre 1 y 5 documentos de respaldo.");
         }
-        for (DocumentoDTO d : docs) {
-            if (d == null || d.nombreArchivo == null || d.nombreArchivo.trim().isEmpty()) {
-                throw new IllegalArgumentException("Nombre de documento inválido.");
-            }
-            if (d.contenidoBase64 == null || d.contenidoBase64.trim().isEmpty()) {
-                throw new IllegalArgumentException("El documento " + d.nombreArchivo + " está vacío.");
-            }
-            String ext = obtenerExtension(d.nombreArchivo);
-            if (!EXTENSIONES_PERMITIDAS.contains(ext)) {
-                throw new IllegalArgumentException("Extensión no permitida en " + d.nombreArchivo + ". Use PDF, JPG o PNG.");
-            }
-            byte[] decoded = Base64.getDecoder().decode(d.contenidoBase64);
-            if (decoded.length == 0 || decoded.length > MAX_BYTES_ARCHIVO) {
-                throw new IllegalArgumentException("El documento " + d.nombreArchivo + " excede el tamaño máximo de 2 MB.");
-            }
-            d.tipoArchivo = ext;
+        for (DocumentoDTO documento : docs) {
+            validarDocumento(documento);
         }
         this.documentos = Collections.unmodifiableList(docs);
     }
@@ -47,11 +33,58 @@ public final class ListaDocumentos {
         return documentos;
     }
 
+    private void validarDocumento(DocumentoDTO documento) {
+        if (documento == null || documento.nombreArchivo == null || documento.nombreArchivo.trim().isEmpty()) {
+            throw new IllegalArgumentException("Nombre de documento inválido.");
+        }
+        String nombreLimpio = documento.nombreArchivo.trim();
+        if (nombreLimpio.length() > 120 || nombreLimpio.contains("..")
+                || nombreLimpio.contains("/") || nombreLimpio.contains("\\")) {
+            throw new IllegalArgumentException("Nombre de documento con ruta o longitud no permitida.");
+        }
+        if (documento.contenidoBase64 == null || documento.contenidoBase64.trim().isEmpty()) {
+            throw new IllegalArgumentException("El documento " + nombreLimpio + " está vacío.");
+        }
+
+        String extension = obtenerExtension(nombreLimpio);
+        if (!EXTENSIONES_PERMITIDAS.contains(extension)) {
+            throw new IllegalArgumentException("Extensión no permitida en " + nombreLimpio + ". Use PDF, JPG o PNG.");
+        }
+
+        byte[] contenido = Base64.getDecoder().decode(documento.contenidoBase64);
+        if (contenido.length == 0 || contenido.length > MAX_BYTES_ARCHIVO) {
+            throw new IllegalArgumentException("El documento " + nombreLimpio + " excede el tamaño máximo de 2 MB.");
+        }
+        if (!coincideFirmaBinaria(contenido, extension)) {
+            throw new IllegalArgumentException(
+                    "El contenido de " + nombreLimpio + " no corresponde al formato " + extension.toUpperCase() + ".");
+        }
+        documento.nombreArchivo = nombreLimpio;
+        documento.tipoArchivo = extension;
+    }
+
+    private boolean coincideFirmaBinaria(byte[] bytes, String extension) {
+        if ("pdf".equals(extension)) {
+            return bytes.length >= 5
+                    && bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44
+                    && bytes[3] == 0x46 && bytes[4] == 0x2D;
+        }
+        if ("png".equals(extension)) {
+            return bytes.length >= 4
+                    && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50
+                    && bytes[2] == 0x4E && bytes[3] == 0x47;
+        }
+        return bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8
+                && (bytes[2] & 0xFF) == 0xFF;
+    }
+
     private String obtenerExtension(String nombre) {
-        int idx = nombre.lastIndexOf('.');
-        if (idx < 0 || idx == nombre.length() - 1) {
+        int indice = nombre.lastIndexOf('.');
+        if (indice < 0 || indice == nombre.length() - 1) {
             return "";
         }
-        return nombre.substring(idx + 1).toLowerCase();
+        return nombre.substring(indice + 1).toLowerCase();
     }
 }

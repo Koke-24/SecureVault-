@@ -288,7 +288,11 @@ public class ServidorMain {
         String usuario = Validador.validarUsuario(req.get("usuario").getAsString());
         char[] passwordChars = req.get("password").getAsString().toCharArray();
         try {
-            Validador.validarPassword(passwordChars);
+            try {
+                Validador.validarPassword(passwordChars);
+            } catch (IllegalArgumentException ex) {
+                return new RespuestaServidor(false, 401, "Credenciales inválidas", null);
+            }
             UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorUsuario(conn, usuario);
             if (u == null || !u.activo) {
                 bitacoraDAO.registrar(conn, null, "LOGIN_FALLIDO", "Intento con usuario inexistente o inactivo: " + usuario);
@@ -304,12 +308,16 @@ public class ServidorMain {
                 return new RespuestaServidor(false, 401, "Credenciales inválidas", null);
             }
 
-            String codigo = gestorMFA.generarCodigo("login:" + usuario);
+            boolean smtpActivo = config.isSmtpHabilitado();
+            String codigo = gestorMFA.generarCodigo("login:" + usuario, !smtpActivo);
             emailService.enviarCorreoMfaAsync(u.secretoMfa, codigo);
             bitacoraDAO.registrar(conn, u.idUsuario, "MFA_SOLICITADO", "Código MFA generado para " + usuario);
             JsonObject resp = new JsonObject();
             resp.addProperty("mfaRequerido", true);
-            resp.addProperty("mensaje", "Código MFA generado (revise consola del servidor para pruebas en LAN).");
+            String mensajeMfa = smtpActivo
+                    ? "Código MFA enviado a su correo registrado."
+                    : "Código MFA generado en consola del servidor para pruebas.";
+            resp.addProperty("mensaje", mensajeMfa);
             return new RespuestaServidor(true, 200, "MFA requerido", resp.toString());
         } finally {
             ReadOnceUtil.limpiar(passwordChars);
@@ -432,7 +440,15 @@ public class ServidorMain {
         String rol = claims.get("role").getAsString();
         int idOrden = JsonParser.parseString(payloadJson).getAsJsonObject().get("idOrden").getAsInt();
 
-        OrdenDTO orden = ordenDAO.obtenerOrdenPorId(conn, idOrden, config.getAesReposoKey());
+        OrdenDTO orden;
+        try {
+            orden = ordenDAO.obtenerOrdenPorId(conn, idOrden, config.getAesReposoKey());
+        } catch (java.security.GeneralSecurityException | IllegalArgumentException ex) {
+            bitacoraDAO.registrar(conn, uid, "INTEGRIDAD_ORDEN_ALTERADA",
+                    "Error de descifrado en datos almacenados de orden #" + idOrden);
+            return new RespuestaServidor(false, 403,
+                    "ALERTA DE SEGURIDAD: Los datos cifrados de la orden fueron alterados.", null);
+        }
         if (orden == null) {
             return new RespuestaServidor(false, 404, "Orden no encontrada", null);
         }
@@ -457,13 +473,17 @@ public class ServidorMain {
         }
         int uid = claims.get("uid").getAsInt();
         String username = claims.get("sub").getAsString();
-        String codigo = gestorMFA.generarCodigo("auth:" + username);
+        boolean smtpActivo = config.isSmtpHabilitado();
+        String codigo = gestorMFA.generarCodigo("auth:" + username, !smtpActivo);
         UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorId(conn, uid);
         if (u != null) {
             emailService.enviarCorreoMfaAsync(u.secretoMfa, codigo);
         }
         bitacoraDAO.registrar(conn, uid, "MFA_AUTORIZACION", "MFA de aprobación generado para " + username);
-        return new RespuestaServidor(true, 200, "Código MFA de autorización generado (ver consola del servidor)", null);
+        String mensajeMfa = smtpActivo
+                ? "Código MFA de autorización enviado a su correo registrado."
+                : "Código MFA de autorización generado en consola del servidor.";
+        return new RespuestaServidor(true, 200, mensajeMfa, null);
     }
 
     private RespuestaServidor manejarResolverOrden(Connection conn, String token, String payloadJson) throws Exception {
@@ -489,7 +509,15 @@ public class ServidorMain {
             return new RespuestaServidor(false, 400, "Decisión inválida", null);
         }
 
-        OrdenDTO orden = ordenDAO.obtenerOrdenPorId(conn, idOrden, config.getAesReposoKey());
+        OrdenDTO orden;
+        try {
+            orden = ordenDAO.obtenerOrdenPorId(conn, idOrden, config.getAesReposoKey());
+        } catch (java.security.GeneralSecurityException | IllegalArgumentException ex) {
+            bitacoraDAO.registrar(conn, uid, "INTEGRIDAD_ORDEN_ALTERADA",
+                    "Error de descifrado en datos almacenados de orden #" + idOrden);
+            return new RespuestaServidor(false, 403,
+                    "ALERTA DE SEGURIDAD: Los datos cifrados de la orden fueron alterados.", null);
+        }
         if (orden == null) {
             return new RespuestaServidor(false, 404, "Orden no encontrada", null);
         }

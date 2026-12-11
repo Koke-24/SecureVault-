@@ -17,6 +17,7 @@ import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TableCell;
@@ -105,7 +106,8 @@ public class FXMLAutorizadorController implements Initializable {
         DocumentoDTO doc = docsActuales.get(idx);
         try {
             byte[] bytes = Base64.getDecoder().decode(doc.contenidoBase64);
-            File temp = File.createTempFile("sv_doc_" + doc.idDocumento + "_", "_" + doc.nombreArchivo);
+            String nombreBase = new File(doc.nombreArchivo).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+            File temp = File.createTempFile("sv_doc_" + doc.idDocumento + "_", "_" + nombreBase);
             temp.deleteOnExit();
             Files.write(temp.toPath(), bytes);
             if (Desktop.isDesktopSupported()) {
@@ -120,76 +122,58 @@ public class FXMLAutorizadorController implements Initializable {
 
     @FXML
     private void handleBtnAprobar(ActionEvent event) {
-        OrdenDTO sel = tvOrdenes.getSelectionModel().getSelectedItem();
-        if (sel == null) {
-            lbEstado.setText("Seleccione una orden.");
-            return;
-        }
-        try {
-            char[] res = solicitarCodigo(sel, "Aprobar");
-            if (res == null) {
-                return;
-            }
-            try {
-                String codigoMfa = Validador.validarCodigoMfa(res);
-                String firmaAut = gestorLlaves.firmarConLlaveUsuario(
-                        sesion.usuario, sel.obtenerCadenaFirmaAutorizador("APROBADA"));
-
-                JsonObject payload = new JsonObject();
-                payload.addProperty("idOrden", sel.idOrden);
-                payload.addProperty("decision", "APROBADA");
-                payload.addProperty("firmaAutorizador", firmaAut);
-                payload.addProperty("codigoMfa", codigoMfa);
-
-                RespuestaServidor resp = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
-                lbEstado.setText(resp.mensaje);
-                if (resp.exito) {
-                    cargarOrdenes();
-                }
-            } finally {
-                GestorLlaves.limpiar(res);
-            }
-        } catch (Exception ex) {
-            lbEstado.setText("Error al aprobar: " + ex.getMessage());
-        }
+        resolverOrden("APROBADA", "Aprobar");
     }
 
     @FXML
     private void handleBtnRechazar(ActionEvent event) {
-        OrdenDTO sel = tvOrdenes.getSelectionModel().getSelectedItem();
-        if (sel == null) {
+        resolverOrden("RECHAZADA", "Rechazar");
+    }
+
+    private void resolverOrden(String decision, String accionTexto) {
+        OrdenDTO seleccion = tvOrdenes.getSelectionModel().getSelectedItem();
+        if (seleccion == null) {
             lbEstado.setText("Seleccione una orden.");
             return;
         }
         try {
-            char[] res = solicitarCodigo(sel, "Rechazar");
-            if (res == null) {
+            char[] codigoMfaChars = solicitarCodigo(seleccion, accionTexto);
+            if (codigoMfaChars == null) {
                 return;
             }
-            
             try {
-                String codigoMfa = Validador.validarCodigoMfa(res);
-            
-                String firmaAut = gestorLlaves.firmarConLlaveUsuario(
-                        sesion.usuario, sel.obtenerCadenaFirmaAutorizador("RECHAZADA"));
+                String codigoMfa = Validador.validarCodigoMfa(codigoMfaChars);
+                String firmaAutorizador = gestorLlaves.firmarConLlaveUsuario(
+                        sesion.usuario, seleccion.obtenerCadenaFirmaAutorizador(decision));
 
                 JsonObject payload = new JsonObject();
-                payload.addProperty("idOrden", sel.idOrden);
-                payload.addProperty("decision", "RECHAZADA");
-                payload.addProperty("firmaAutorizador", firmaAut);
+                payload.addProperty("idOrden", seleccion.idOrden);
+                payload.addProperty("decision", decision);
+                payload.addProperty("firmaAutorizador", firmaAutorizador);
                 payload.addProperty("codigoMfa", codigoMfa);
 
-                RespuestaServidor resp = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
-                lbEstado.setText(resp.mensaje);
-                if (resp.exito) {
+                RespuestaServidor respuesta = conexionProxy.enviarPeticion("RESOLVER_ORDEN", sesion.token, payload.toString());
+                lbEstado.setText(respuesta.mensaje);
+                if (respuesta.exito) {
                     cargarOrdenes();
+                } else if (respuesta.codigo == 403) {
+                    mostrarAlertaSeguridad(respuesta.mensaje);
                 }
             } finally {
-                GestorLlaves.limpiar(res);
-            }   
+                GestorLlaves.limpiar(codigoMfaChars);
+            }
         } catch (Exception ex) {
-            lbEstado.setText("Error al rechazar: " + ex.getMessage());
+            lbEstado.setText("Error al " + accionTexto.toLowerCase() + ": " + ex.getMessage());
         }
+    }
+
+    private void mostrarAlertaSeguridad(String mensaje) {
+        Alert alerta = new Alert(Alert.AlertType.ERROR);
+        alerta.initOwner(stage);
+        alerta.setTitle("Alerta de Seguridad");
+        alerta.setHeaderText("Operación bloqueada por el Servidor");
+        alerta.setContentText(mensaje);
+        alerta.showAndWait();
     }
 
     @FXML
