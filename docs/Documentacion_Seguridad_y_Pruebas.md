@@ -29,8 +29,10 @@
 * **Evidencia:**
 
   ![Captura de tráfico TCP en Wireshark (puerto 5005)](Evidencias/Prueba1-Wireshark.png)
+  *Figura 1. Captura de tráfico TCP en Wireshark filtrada por el puerto `5005` durante el envío de una petición.*
 
   ![Contenido de la trama TCP cifrada (SobreHibrido)](Evidencias/Prueba1-Trama.png)
+  *Figura 2. Contenido de la trama TCP cifrada (`SobreHibrido` en Base64) sin exposición de credenciales, tokens ni datos en claro.*
 
 ### Prueba 2: Integridad de Bitácora (Tampering en MySQL)
 * **Objetivo:** Comprobar que el módulo Auditor detecta cualquier alteración o eliminación manual en `bitacora_seguridad`.
@@ -48,10 +50,13 @@
 * **Evidencia:**
 
   ![Estado original de bitacora_seguridad antes de la alteración](Evidencias/Prueba2-BitacoraSeguridadAntes.png)
+  *Figura 3. Estado íntegro de la tabla `bitacora_seguridad` previo a la alteración manual en MySQL.*
 
   ![Estado de bitacora_seguridad después de alterar el registro en MySQL](Evidencias/Prueba2-BitacoraSeguridadDespues.png)
+  *Figura 4. Alteración directa del campo `detalle` en el registro `#2` de `bitacora_seguridad`.*
 
   ![Resultado de validación en el módulo Auditor detectando tampering y cadena rota](Evidencias/Prueba2-Auditoria.png)
+  *Figura 5. Validación en el módulo Auditor: registro `#1` válido, `#2` marcado como `NO VÁLIDO (TAMPERING)` y posteriores como `NO VÁLIDO (CADENA ROTA)`.*
 
 ### Prueba 3: No Repudio / Integridad de Token y Firma
 * **Objetivo:** Comprobar que el Servidor Central rechaza cualquier manipulación de firma digital o token JWT.
@@ -59,21 +64,30 @@
   1. Crear una orden válida como `operador1`.
   2. Para probar **Integridad de Firma**, alterar 1 carácter de `firma_solicitante` directamente en la tabla `ordenes` de MySQL e intentar **Aprobar** o **Rechazar** dicha orden como `autorizador1`.
   3. Para probar **Integridad de Token**, iniciar `SecureVault-Cliente` con `-Dsecurevault.debug=true` para copiar el JWT de consola, ejecutar `securevault.cliente.pruebas.ClienteMalicioso`, pegar el token, presionar **Alterar 1 carácter en Payload** y luego **Enviar Token al Servidor**.
-* **Resultado Esperado (Evidencia a capturar):** El servidor rechaza la operación con código **`403`** (`ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados`), manteniendo la orden bloqueada en `PENDIENTE`, o **`401`** (`Token inválido o revocado`), registrando el incidente en `bitacora_seguridad`.
+* **Resultado Esperado:** El servidor rechaza la operación con código **`403`** (`ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados`), manteniendo la orden bloqueada en `PENDIENTE`, o **`401`** (`Token inválido o revocado`), registrando el incidente en `bitacora_seguridad`.
+* **Resultado obtenido:** se confirma el resultado esperado.
 * **Evidencia:**
 
   ![Creación de orden financiera válida por el operador](Evidencias/Prueba3-NuevaOrden.png)
+  *Figura 6. Registro de orden financiera válida y firmada digitalmente desde el módulo Operador.*
 
   ![Alteración manual de firma_solicitante en la tabla ordenes de MySQL](Evidencias/Prueba3-ModificacionFirma.png)
+  *Figura 7. Modificación manual de un carácter en la columna `firma_solicitante` de la tabla `ordenes` en MySQL.*
 
   ![Rechazo 403 al intentar aprobar la orden con firma alterada](Evidencias/Prueba3-AprobacionRechazada.jpeg)
+  *Figura 8. Alerta de seguridad (`403`) al intentar aprobar una orden cuya firma del solicitante fue alterada.*
 
   ![Rechazo 403 al intentar rechazar la orden con firma alterada](Evidencias/Prueba3-RechazoRechazado.jpeg)
+  *Figura 9. Alerta de seguridad (`403`) al intentar rechazar una orden cuya firma del solicitante fue alterada.*
 
   ![Captura del token JWT en consola mediante -Dsecurevault.debug=true](Evidencias/Prueba3-CapturaToken.png)
+  *Figura 10. Obtención del token JWT de sesión en la consola del cliente con `-Dsecurevault.debug=true`.*
 
   ![Alteración de 1 carácter en el payload del JWT con ClienteMalicioso](Evidencias/Prueba3-AlteracionToken.png)
+  *Figura 11. Manipulación de un carácter en el payload del JWT mediante `ClienteMalicioso`.*
 
   ![Respuesta 401 del servidor rechazando el token manipulado](Evidencias/Prueba3-RespuestaServer.png)
+  *Figura 12. Respuesta `401` del servidor rechazando el token manipulado (`Token inválido o revocado`).*
 
   ![Registro del incidente de integridad en bitacora_seguridad](Evidencias/Prueba3-LogBitacora.png)
+  *Figura 13. Registro de los incidentes de integridad de firma y token inválido en `bitacora_seguridad`.*
