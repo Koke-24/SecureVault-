@@ -29,3 +29,6 @@ smtp.host=smtp.gmail.com
 smtp.puerto=587
 smtp.remitente=
 smtp.clave=
+
+# Mostrar codigo MFA en consola del servidor (solo para pruebas locales)
+mfa.mostrarEnConsola=false

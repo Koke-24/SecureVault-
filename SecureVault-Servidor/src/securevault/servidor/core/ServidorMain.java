@@ -314,14 +314,14 @@ public class ServidorMain {
             }
 
             boolean smtpActivo = config.isSmtpHabilitado();
-            String codigo = gestorMFA.generarCodigo("login:" + usuario, !smtpActivo);
+            String codigo = gestorMFA.generarCodigo("login:" + usuario, config.isMfaMostrarEnConsola());
             emailService.enviarCorreoMfaAsync(u.secretoMfa, codigo);
             bitacoraDAO.registrar(conn, u.idUsuario, "MFA_SOLICITADO", "Código MFA generado para " + usuario);
             JsonObject resp = new JsonObject();
             resp.addProperty("mfaRequerido", true);
             String mensajeMfa = smtpActivo
                     ? "Código MFA enviado a su correo registrado."
-                    : "Código MFA generado en consola del servidor para pruebas.";
+                    : "Código MFA generado.";
             resp.addProperty("mensaje", mensajeMfa);
             return new RespuestaServidor(true, 200, "MFA requerido", resp.toString());
         } finally {
@@ -480,7 +480,7 @@ public class ServidorMain {
         int uid = claims.get("uid").getAsInt();
         String username = claims.get("sub").getAsString();
         boolean smtpActivo = config.isSmtpHabilitado();
-        String codigo = gestorMFA.generarCodigo("auth:" + username, !smtpActivo);
+        String codigo = gestorMFA.generarCodigo("auth:" + username, config.isMfaMostrarEnConsola());
         UsuarioDAO.UsuarioRecord u = usuarioDAO.buscarPorId(conn, uid);
         if (u != null) {
             emailService.enviarCorreoMfaAsync(u.secretoMfa, codigo);
@@ -488,7 +488,7 @@ public class ServidorMain {
         bitacoraDAO.registrar(conn, uid, "MFA_AUTORIZACION", "MFA de aprobación generado para " + username);
         String mensajeMfa = smtpActivo
                 ? "Código MFA de autorización enviado a su correo registrado."
-                : "Código MFA de autorización generado en consola del servidor.";
+                : "Código MFA de autorización generado.";
         return new RespuestaServidor(true, 200, mensajeMfa, null);
     }
 

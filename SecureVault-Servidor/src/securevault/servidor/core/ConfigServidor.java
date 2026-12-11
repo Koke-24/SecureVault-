@@ -117,6 +117,14 @@ public class ConfigServidor {
         return Boolean.parseBoolean(props.getProperty("smtp.habilitado", "false").trim());
     }
 
+    public boolean isMfaMostrarEnConsola() {
+        String env = System.getenv("SECUREVAULT_MFA_CONSOLA");
+        if (env != null && !env.trim().isEmpty()) {
+            return Boolean.parseBoolean(env.trim());
+        }
+        return Boolean.parseBoolean(props.getProperty("mfa.mostrarEnConsola", "false").trim());
+    }
+
     public String getSmtpHost() {
         String env = System.getenv("SECUREVAULT_SMTP_HOST");
         return (env != null && !env.trim().isEmpty()) ? env.trim() : props.getProperty("smtp.host", "smtp.gmail.com").trim();
