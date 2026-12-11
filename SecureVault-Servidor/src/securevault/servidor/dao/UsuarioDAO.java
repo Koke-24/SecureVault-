@@ -22,71 +22,59 @@ public class UsuarioDAO {
         public int intentosFallidos;
     }
 
-    public UsuarioRecord buscarPorUsuario(Connection conn, String username) throws SQLException {
+    public UsuarioRecord buscarPorUsuario(Connection conexion, String username) throws SQLException {
         String sql = "SELECT u.id_usuario, u.usuario, u.hash_password, u.salt, u.secreto_mfa, "
                 + "u.llave_publica, r.nombre AS rol, u.activo, u.intentos_fallidos "
                 + "FROM usuarios u INNER JOIN roles r ON u.id_rol = r.id_rol "
                 + "WHERE u.usuario = ? LIMIT 1";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                UsuarioRecord u = new UsuarioRecord();
-                u.idUsuario = rs.getInt("id_usuario");
-                u.usuario = rs.getString("usuario");
-                u.hashPassword = rs.getString("hash_password");
-                u.salt = rs.getString("salt");
-                u.secretoMfa = rs.getString("secreto_mfa");
-                u.llavePublica = rs.getString("llave_publica");
-                u.rol = rs.getString("rol");
-                u.activo = rs.getBoolean("activo");
-                u.intentosFallidos = rs.getInt("intentos_fallidos");
-                return u;
+        try (PreparedStatement statement = conexion.prepareStatement(sql)) {
+            statement.setString(1, username);
+            try (ResultSet resultados = statement.executeQuery()) {
+                return resultados.next() ? mapearUsuario(resultados) : null;
             }
         }
     }
 
-    public UsuarioRecord buscarPorId(Connection conn, int idUsuario) throws SQLException {
+    public UsuarioRecord buscarPorId(Connection conexion, int idUsuario) throws SQLException {
         String sql = "SELECT u.id_usuario, u.usuario, u.hash_password, u.salt, u.secreto_mfa, "
                 + "u.llave_publica, r.nombre AS rol, u.activo, u.intentos_fallidos "
                 + "FROM usuarios u INNER JOIN roles r ON u.id_rol = r.id_rol "
                 + "WHERE u.id_usuario = ? LIMIT 1";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, idUsuario);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                UsuarioRecord u = new UsuarioRecord();
-                u.idUsuario = rs.getInt("id_usuario");
-                u.usuario = rs.getString("usuario");
-                u.hashPassword = rs.getString("hash_password");
-                u.salt = rs.getString("salt");
-                u.secretoMfa = rs.getString("secreto_mfa");
-                u.llavePublica = rs.getString("llave_publica");
-                u.rol = rs.getString("rol");
-                u.activo = rs.getBoolean("activo");
-                u.intentosFallidos = rs.getInt("intentos_fallidos");
-                return u;
+        try (PreparedStatement statement = conexion.prepareStatement(sql)) {
+            statement.setInt(1, idUsuario);
+            try (ResultSet resultados = statement.executeQuery()) {
+                return resultados.next() ? mapearUsuario(resultados) : null;
             }
         }
     }
 
-    public void incrementarIntentosFallidos(Connection conn, int idUsuario) throws SQLException {
+    public void incrementarIntentosFallidos(Connection conexion, int idUsuario) throws SQLException {
         String sql = "UPDATE usuarios SET intentos_fallidos = intentos_fallidos + 1 WHERE id_usuario = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, idUsuario);
-            ps.executeUpdate();
+        try (PreparedStatement statement = conexion.prepareStatement(sql)) {
+            statement.setInt(1, idUsuario);
+            statement.executeUpdate();
         }
     }
 
-    public void resetearIntentosFallidos(Connection conn, int idUsuario) throws SQLException {
+    public void resetearIntentosFallidos(Connection conexion, int idUsuario) throws SQLException {
         String sql = "UPDATE usuarios SET intentos_fallidos = 0 WHERE id_usuario = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, idUsuario);
-            ps.executeUpdate();
+        try (PreparedStatement statement = conexion.prepareStatement(sql)) {
+            statement.setInt(1, idUsuario);
+            statement.executeUpdate();
         }
+    }
+
+    private UsuarioRecord mapearUsuario(ResultSet resultados) throws SQLException {
+        UsuarioRecord usuario = new UsuarioRecord();
+        usuario.idUsuario = resultados.getInt("id_usuario");
+        usuario.usuario = resultados.getString("usuario");
+        usuario.hashPassword = resultados.getString("hash_password");
+        usuario.salt = resultados.getString("salt");
+        usuario.secretoMfa = resultados.getString("secreto_mfa");
+        usuario.llavePublica = resultados.getString("llave_publica");
+        usuario.rol = resultados.getString("rol");
+        usuario.activo = resultados.getBoolean("activo");
+        usuario.intentosFallidos = resultados.getInt("intentos_fallidos");
+        return usuario;
     }
 }

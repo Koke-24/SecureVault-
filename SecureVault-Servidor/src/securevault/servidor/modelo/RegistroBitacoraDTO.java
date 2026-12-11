@@ -8,5 +8,4 @@ public class RegistroBitacoraDTO {
     public String detalle;
     public String hashAnterior;
     public String hashRegistro;
-    public boolean valido;
 }

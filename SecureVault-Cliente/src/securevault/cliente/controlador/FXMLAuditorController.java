@@ -11,10 +11,7 @@ import java.util.ResourceBundle;
 import javafx.collections.FXCollections;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
-import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
@@ -133,19 +130,7 @@ public class FXMLAuditorController implements Initializable {
 
     @FXML
     private void handleBtnLogout(ActionEvent event) {
-        try {
-            conexionProxy.enviarPeticion("LOGOUT", sesion.token, "{}");
-        } catch (Exception ignored) {}
-        sesion.limpiar();
-        try {
-            Parent root = FXMLLoader.load(getClass().getResource("/securevault/cliente/vista/FXMLInicioSesion.fxml"));
-            stage.setTitle("SecureVault - Autenticación");
-            stage.setScene(new Scene(root));
-            stage.sizeToScene();
-            stage.centerOnScreen();
-        } catch (Exception ex) {
-            lbResultado.setText("Error regresando a login: " + ex.getMessage());
-        }
+        NavegacionUI.cerrarSesion(stage, conexionProxy, sesion, lbResultado);
     }
 
     private void configurarTabla() {
