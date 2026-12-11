@@ -24,7 +24,8 @@
   1. Abrir **Wireshark** y aplicar el filtro: `tcp.port == 5005`.
   2. Iniciar sesión en `SecureVault-Cliente` con `operador1` / `Operador#2026!` y enviar una orden.
   3. En Wireshark, seleccionar un paquete hacia el puerto `5005` $\rightarrow$ *Follow* $\rightarrow$ *TCP Stream*.
-* **Resultado Esperado (Evidencia a capturar):** Se observa únicamente el JSON del `SobreHibrido` (`llaveAesCifrada`, `iv`, `datosCifrados` en Base64), sin contraseñas, tokens ni montos en texto plano.
+* **Resultado Esperado:** Se observa únicamente el JSON del `SobreHibrido` (`llaveAesCifrada`, `iv`, `datosCifrados` en Base64), sin contraseñas, tokens ni montos en texto plano.
+* **Resultado obtenido:** se confirma el resultado esperado.
 * **Evidencia:**
 
   ![Captura de tráfico TCP en Wireshark (puerto 5005)](Evidencias/Prueba1-Wireshark.png)
@@ -42,7 +43,8 @@
      WHERE id_registro = 2;
      ```
   3. Iniciar sesión en `SecureVault-Cliente` como `auditor1` y presionar el botón **Validar** en `FXMLAuditorController`.
-* **Resultado Esperado (Evidencia a capturar):** El registro `#1` permanece en verde como **`VÁLIDO`**, el registro `#2` alterado aparece resaltado en rojo como **`NO VÁLIDO (TAMPERING)`**, y los registros encadenados posteriores se muestran resaltados en rojo como **`NO VÁLIDO (CADENA ROTA)`**.
+* **Resultado Esperado:** El registro `#1` permanece en verde como **`VÁLIDO`**, el registro `#2` alterado aparece resaltado en rojo como **`NO VÁLIDO (TAMPERING)`**, y los registros encadenados posteriores se muestran resaltados en rojo como **`NO VÁLIDO (CADENA ROTA)`**.
+* **Resultado obtenido:** se confirma el resultado esperado.
 * **Evidencia:**
 
   ![Estado original de bitacora_seguridad antes de la alteración](Evidencias/Prueba2-BitacoraSeguridadAntes.png)
@@ -58,3 +60,20 @@
   2. Para probar **Integridad de Firma**, alterar 1 carácter de `firma_solicitante` directamente en la tabla `ordenes` de MySQL e intentar **Aprobar** o **Rechazar** dicha orden como `autorizador1`.
   3. Para probar **Integridad de Token**, iniciar `SecureVault-Cliente` con `-Dsecurevault.debug=true` para copiar el JWT de consola, ejecutar `securevault.cliente.pruebas.ClienteMalicioso`, pegar el token, presionar **Alterar 1 carácter en Payload** y luego **Enviar Token al Servidor**.
 * **Resultado Esperado (Evidencia a capturar):** El servidor rechaza la operación con código **`403`** (`ALERTA DE SEGURIDAD: La firma digital del solicitante no es válida o los datos fueron alterados`), manteniendo la orden bloqueada en `PENDIENTE`, o **`401`** (`Token inválido o revocado`), registrando el incidente en `bitacora_seguridad`.
+* **Evidencia:**
+
+  ![Creación de orden financiera válida por el operador](Evidencias/Prueba3-NuevaOrden.png)
+
+  ![Alteración manual de firma_solicitante en la tabla ordenes de MySQL](Evidencias/Prueba3-ModificacionFirma.png)
+
+  ![Rechazo 403 al intentar aprobar la orden con firma alterada](Evidencias/Prueba3-AprobacionRechazada.jpeg)
+
+  ![Rechazo 403 al intentar rechazar la orden con firma alterada](Evidencias/Prueba3-RechazoRechazado.jpeg)
+
+  ![Captura del token JWT en consola mediante -Dsecurevault.debug=true](Evidencias/Prueba3-CapturaToken.png)
+
+  ![Alteración de 1 carácter en el payload del JWT con ClienteMalicioso](Evidencias/Prueba3-AlteracionToken.png)
+
+  ![Respuesta 401 del servidor rechazando el token manipulado](Evidencias/Prueba3-RespuestaServer.png)
+
+  ![Registro del incidente de integridad en bitacora_seguridad](Evidencias/Prueba3-LogBitacora.png)
