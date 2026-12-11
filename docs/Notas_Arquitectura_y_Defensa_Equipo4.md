@@ -19,7 +19,7 @@ Resumen técnico de los requisitos, decisiones de diseño arquitectónico y cont
    - Puede abrir y revisar los documentos adjuntos antes de resolver.
    - Tanto al **aprobar** como al **rechazar**, el sistema exige validación MFA con teclado virtual, verifica la integridad de la firma del solicitante y solicita la firma digital del autorizador. Ante alteración detectada, la orden permanece bloqueada en `PENDIENTE` como evidencia forense.
 7. **Auditor:**
-   - Consulta la bitácora y al presionar **Validar** recorre la cadena completa elemento por elemento indicando si cada registro es `VÁLIDO` o `NO VÁLIDO (TAMPERING)` (incluyendo detección de filas eliminadas), sin ejecutar acciones correctivas.
+   - Consulta la bitácora y al presionar **Validar** recorre la cadena completa elemento por elemento indicando si cada registro es `VÁLIDO`, `NO VÁLIDO (TAMPERING)` (registro alterado o enlace roto) o `NO VÁLIDO (CADENA ROTA)` (registros posteriores invalidados por ruptura previa), sin ejecutar acciones correctivas.
 8. **Base de datos sin `root`:** La conexión JDBC utiliza la cuenta dedicada de menor privilegio `sv_app`.
 
 ---
@@ -28,14 +28,15 @@ Resumen técnico de los requisitos, decisiones de diseño arquitectónico y cont
 
 ### A) Comunicación Cliente $\leftrightarrow$ Proxy $\leftrightarrow$ Servidor
 - **Cifrado Híbrido (`CifradoHibridoUtil` / `GestorLlaves`):** En cada petición se genera una llave simétrica **AES-256** y un **IV de 16 bytes** para cifrar el JSON con `AES/CBC/PKCS5Padding`, protegiendo la llave AES con `RSA/ECB/PKCS1Padding` y la llave pública del servidor. Cada petición incluye `claveRespuestaAes` para cifrar la respuesta de retorno; `ConexionProxy` rechaza respuestas exitosas sin cifrar.
-- **Autenticación M2M y Anti-Replay (`ProxyMain` + `ServidorMain` + `AntiReplayCache`):** El Proxy lee `SECUREVAULT_PROXY_PSK`, firma `timestamp|nonce|sobreJson` con `HmacSHA256` y envía su `accessKeyId`. El Servidor Central rechaza paquetes sin HMAC válido y verifica `timestamp` ($\pm 60$ s) y unicidad de `nonce` tanto en el canal M2M como en el `SobreHibrido`.
+- **Autenticación M2M y Anti-Replay (`ProxyMain` + `ServidorMain` + `AntiReplayCache`):** El Proxy lee `SECUREVAULT_PROXY_PSK`, firma `accessKeyId|timestamp|nonce|sobreJson` con `HmacSHA256` mediante `HmacUtil` y envía el paquete. El Servidor Central rechaza paquetes sin HMAC válido y verifica `timestamp` ($\pm 60$ s) y unicidad de `nonce` tanto en el canal M2M como en el `SobreHibrido`.
 - **Mitigación Anti-DoS (`ProxyMain` + `ServidorMain`):** *Rate Limiting* por IP, lectura acotada (`maxBufferBytes` de 10 MB en Proxy y 12 MB en Core) y timeouts de lectura TCP (`setSoTimeout`).
 
 ### B) Autenticación, Sesiones y Protección en Memoria
 - **Contraseñas con PBKDF2 (`HashPassword`):** `PBKDF2WithHmacSHA256` con 120,000 iteraciones, `salt` aleatorio de 16 bytes y comparación en tiempo constante (`MessageDigest.isEqual`).
 - **Read-Once Objects (`ReadOnceUtil` / `GestorLlaves` / `TecladoVirtual`):** Contraseñas, códigos MFA y llaves temporales en `char[]` / `byte[]` sobreescritos con ceros (`Arrays.fill`) tras su uso.
-- **MFA Temporal (`GestorMFA` + `EmailService`):** Códigos de 6 dígitos con vigencia de 2 minutos y límite de 5 intentos fallidos. Soporta envío por SMTP (`SECUREVAULT_SMTP_*`); cuando SMTP está habilitado, el código no se imprime en consola.
-- **Tokens JWT con Revocación (`GestorTokens`):** Tokens `[Header].[Payload].[Signature]` firmados con `HmacSHA256`, validación estricta de cabecera (`alg: HS256`, `typ: JWT`), expiración (`exp`), `jti` único y registro en `tokens_revocados` al cerrar sesión.
+- **MFA Temporal (`GestorMFA` + `EmailService`):** Códigos de 6 dígitos con vigencia de 2 minutos y límite de 5 intentos fallidos. Soporta envío por SMTP (`SECUREVAULT_SMTP_*`) omitiendo correos destinatarios en consola, y controla la impresión de prueba en consola mediante `mfa.mostrarEnConsola`.
+- **Tokens JWT con Revocación (`GestorTokens` + `DespachadorPeticiones`):** Tokens `[Header].[Payload].[Signature]` firmados con `HmacSHA256`, validación estricta de cabecera (`alg: HS256`, `typ: JWT`), expiración (`exp`), `jti` único, registro en `tokens_revocados` al cerrar sesión y asentamiento de `TOKEN_INVALIDO` en `bitacora_seguridad` ante cualquier token rechazado.
+- **Manejo Uniforme de Errores (`AlertasUI` + `ServidorMain`):** El cliente presenta advertencias y errores en alertas modales sin truncamiento (`AlertasUI`), mientras el servidor responde errores `500` genéricos sin filtrar detalles internos.
 
 ### C) Lógica de Negocio, Integridad y Base de Datos
 - **Primitivas de Dominio Inmutables (`MontoPositivo`, `TextoSeguro`, `ListaDocumentos`):** Validación estricta de rangos, formato con `BigDecimal`, nombres de archivo y *magic bytes*.
@@ -52,7 +53,7 @@ Resumen técnico de los requisitos, decisiones de diseño arquitectónico y cont
 2. **¿Por qué se firma el proceso de la orden y no los documentos adjuntos?**
    > Los documentos (1 a 5 archivos validados por *magic bytes*) actúan como respaldo documental, mientras que la obligación financiera crítica reside en `idSolicitante|monto|beneficiario|descripcion`, firmada con `SHA256withRSA`.
 3. **¿Qué ocurre si se altera o elimina un registro directamente en MySQL?**
-   > Aunque `sv_app` carece de `UPDATE` y `DELETE` sobre `bitacora_seguridad`, cualquier modificación o borrado manual rompe el encadenamiento `SHA-256` o la secuencia de IDs, marcando las filas afectadas como `NO VÁLIDO (TAMPERING)` en `FXMLAuditorController`.
+   > Aunque `sv_app` carece de `UPDATE` y `DELETE` sobre `bitacora_seguridad`, cualquier modificación o borrado manual rompe el encadenamiento `SHA-256` o la secuencia de IDs, marcando el registro afectado como `NO VÁLIDO (TAMPERING)` y los registros posteriores como `NO VÁLIDO (CADENA ROTA)` en `FXMLAuditorController`.
 4. **¿Qué ocurre si alteran los datos o la firma de una orden en MySQL?**
    > Al intentar aprobar o rechazar, el Servidor Central detecta la falla de descifrado o de firma `SHA256withRSA`, rechaza la operación (`403`), registra la alerta en `bitacora_seguridad` y mantiene la orden en `PENDIENTE` como evidencia forense.
 5. **¿Cómo se impide que un Operador apruebe su propia solicitud o que un Auditor liste órdenes?**
