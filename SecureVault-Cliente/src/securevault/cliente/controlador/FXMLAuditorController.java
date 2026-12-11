@@ -101,20 +101,28 @@ public class FXMLAuditorController implements Initializable {
     }
 
     private void auditarCadenaCompleta() {
+        boolean cadenaIntacta = true;
         for (int indice = 0; indice < todosLosRegistros.size(); indice++) {
             RegistroBitacoraDTO registro = todosLosRegistros.get(indice);
-            boolean cadenaValida;
+            boolean enlaceValido;
             if (indice == 0) {
-                cadenaValida = registro.getIdRegistro() == 1 && HASH_GENESIS.equals(registro.getHashAnterior());
+                enlaceValido = registro.getIdRegistro() == 1 && HASH_GENESIS.equals(registro.getHashAnterior());
             } else {
                 RegistroBitacoraDTO anterior = todosLosRegistros.get(indice - 1);
-                cadenaValida = anterior.getIdRegistro() + 1 == registro.getIdRegistro()
+                enlaceValido = anterior.getIdRegistro() + 1 == registro.getIdRegistro()
                         && anterior.getHashRegistro() != null
                         && anterior.getHashRegistro().equals(registro.getHashAnterior());
             }
 
             boolean hashValido = verificarHashRegistro(registro);
-            registro.setEstadoValidacion((cadenaValida && hashValido) ? "VÁLIDO" : "NO VÁLIDO (TAMPERING)");
+            if (!enlaceValido || !hashValido) {
+                cadenaIntacta = false;
+                registro.setEstadoValidacion("NO VÁLIDO (TAMPERING)");
+            } else if (!cadenaIntacta) {
+                registro.setEstadoValidacion("NO VÁLIDO (CADENA ROTA)");
+            } else {
+                registro.setEstadoValidacion("VÁLIDO");
+            }
         }
     }
 
