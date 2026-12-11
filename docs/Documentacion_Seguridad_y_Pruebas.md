@@ -15,9 +15,6 @@
 
 ## 2. Protocolo de Pruebas de Seguridad y Evidencias (Pentesting Controlado)
 
-> [!NOTE]
-> Ejecutar en orden: (1) MySQL + `SecureVault-Servidor` (`127.0.0.1:5006`), (2) `SecureVault-Proxy` (`:5005`) y (3) `SecureVault-Cliente` apuntando a la IP del Proxy en `cliente.properties`.
-
 ### Prueba 1: Anti-Sniffing (Tráfico Cifrado en Socket TCP)
 * **Objetivo:** Comprobar que el tráfico entre Cliente y Proxy viaja cifrado e ilegible.
 * **Procedimiento:**
