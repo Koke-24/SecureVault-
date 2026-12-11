@@ -35,6 +35,14 @@ public class ConfigServidor {
         return Integer.parseInt(props.getProperty("servidor.puerto", "5006").trim());
     }
 
+    public String getHostBind() {
+        String env = System.getenv("SECUREVAULT_HOST_BIND");
+        if (env != null && !env.trim().isEmpty()) {
+            return env.trim();
+        }
+        return props.getProperty("servidor.hostBind", "127.0.0.1").trim();
+    }
+
     public String getProxyAccessKeyId() {
         return props.getProperty("proxy.accessKeyId", "PROXY-SV-01").trim();
     }

@@ -1,7 +1,9 @@
-package securevault.servidor.proxy;
+package securevault.proxy;
 
 import com.google.gson.Gson;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,12 +18,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import securevault.servidor.modelo.PaqueteProxy;
-import securevault.servidor.modelo.RespuestaServidor;
-import securevault.servidor.seguridad.FirmaDigitalUtil;
+import securevault.proxy.modelo.PaqueteProxy;
+import securevault.proxy.modelo.RespuestaServidor;
+import securevault.proxy.seguridad.HmacUtil;
 
 /**
- * Proxy / Firewall de Aplicación (Reverse Proxy).
+ * Proxy / Firewall de Aplicación (Reverse Proxy) en proyecto independiente (SecureVault-Consola).
  * Oculta la IP/puerto del Servidor Central y MySQL, aplica Rate Limiting y tamaño máximo de trama,
  * y autentica cada mensaje reenviado mediante Access Key ID + HmacSHA256 (PSK desde variable de entorno).
  */
@@ -47,7 +49,7 @@ public class ProxyMain {
 
     public ProxyMain() throws IOException {
         Properties props = new Properties();
-        java.io.File externo = new java.io.File(ARCHIVO_CONFIG);
+        File externo = new File(ARCHIVO_CONFIG);
         if (externo.exists()) {
             try (FileInputStream in = new FileInputStream(externo)) {
                 props.load(in);
@@ -85,7 +87,10 @@ public class ProxyMain {
 
     public void iniciar() throws IOException {
         ExecutorService pool = Executors.newFixedThreadPool(24);
-        System.out.println("[PROXY] SecureVault-Proxy/Firewall escuchando en puerto " + puertoProxy
+        System.out.println("====================================================");
+        System.out.println("  SecureVault-Proxy | Proxy / Firewall");
+        System.out.println("====================================================");
+        System.out.println("[PROXY] Escuchando en puerto " + puertoProxy
                 + " -> Backend " + servidorHost + ":" + servidorPuerto);
         System.out.println("[PROXY] Rate Limit: " + rateLimitPorSegundo + " req/s | Max Buffer: " + maxBufferBytes + " bytes");
 
@@ -114,7 +119,7 @@ public class ProxyMain {
                 return;
             }
 
-            String hmac = FirmaDigitalUtil.generarHmacHex(sobreJson, psk);
+            String hmac = HmacUtil.generarHmacHex(sobreJson, psk);
             PaqueteProxy paquete = new PaqueteProxy(accessKeyId, sobreJson, hmac);
 
             try (Socket backend = new Socket(servidorHost, servidorPuerto);
@@ -148,7 +153,7 @@ public class ProxyMain {
 
     private String leerLineaConLimite(InputStream is, int maxBytes) throws IOException, BufferExcedidoException {
         byte[] buf = new byte[Math.min(maxBytes, 8192)];
-        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
         int total = 0;
         int b;
         while ((b = is.read()) != -1) {

@@ -24,14 +24,13 @@ hs_err_pid*
 replay_pid*
 /SecureVault-Servidor/nbproject/private/
 /SecureVault-Cliente/nbproject/private/
-/SecureVault-Cliente/build/
-/SecureVault-Cliente/dist/
-/SecureVault-Servidor/build/
-/SecureVault-Servidor/dist/
+/SecureVault-Proxy/nbproject/private/
 
 # NetBeans build y dist
 /SecureVault-Servidor/build/
 /SecureVault-Servidor/dist/
+/SecureVault-Proxy/build/
+/SecureVault-Proxy/dist/
 /SecureVault-Cliente/build/
 /SecureVault-Cliente/dist/
 

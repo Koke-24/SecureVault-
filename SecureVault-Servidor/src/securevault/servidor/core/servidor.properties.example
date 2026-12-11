@@ -3,6 +3,8 @@ db.url=jdbc:mysql://localhost:3306/securevault?useSSL=false&serverTimezone=UTC&a
 db.usuario=sv_app
 db.clave=<CLAVE_USUARIO_BD>
 
+# Use 127.0.0.1 cuando Proxy y Core corran en la misma maquina (oculta :5006 hacia la red)
+servidor.hostBind=127.0.0.1
 servidor.puerto=5006
 proxy.accessKeyId=PROXY-SV-01
 proxy.psk=<PSK_COMPARTIDA_CON_PROXY>
